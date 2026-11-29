@@ -42,7 +42,7 @@ Ritmo: **45–60 min por semana** (quartas). Cada item cabe em uma sessão. Uma 
 - [x] Regras determinísticas da janela de pulverização (ADR-0024) e previsão de 7 dias (ADR-0025)
 - [x] Cadastro de produtores, contatos, propriedades e talhões; poller lê os talhões do banco (ADR-0026)
 - [x] Produto e equipamento no agendamento, com catálogo de produtos; talhão não cadastrado é recusado (ADR-0027)
-- [ ] Anti-spam / deduplicação de alertas
+- [x] Anti-spam de alertas: primeiro na véspera, depois só se o nível mudar, intervalo mínimo de 4 h salvo piora (ADR-0028)
 - [ ] `ConsoleChannel`
 - [ ] Texto do alerta por template, sem LLM (ADR-0020)
 

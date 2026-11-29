@@ -109,6 +109,7 @@ class ProfileAdjustment:
 
 ANTUNIASSI = "Antuniassi & Baio (2004), Boletim SBMET; Embrapa, Documentos 102"
 PRODUCER = "produtor (resposta de 2026-11-26)"
+PRODUCER_REGISTRY = "cadastro do produtor"
 EVAPORATION = "com o ar seco a gota evapora antes de chegar na folha"
 DRIFT = "com vento forte o produto é levado para fora do alvo (deriva)"
 
@@ -251,3 +252,18 @@ def resolve_profile(
     for adjustment in sorted(matching, key=ProfileAdjustment.order):  # empate total: ordem da lista
         profile = replace(profile, **adjustment.changes)
     return profile
+
+
+def producer_temperature(
+    crop: str, producer: str, tolerable_max_c: float | None
+) -> ProfileAdjustment | None:
+    """Ajuste do produtor vindo do cadastro: até quanto calor ele aceita aplicar (ADR-0024)."""
+    base = BASE_PROFILES.get(crop)
+    if base is None or tolerable_max_c is None:
+        return None
+    current = base.temperature_max_c
+    if tolerable_max_c > current.ideal:
+        heat = replace(current, tolerable=tolerable_max_c, source=PRODUCER_REGISTRY)
+    else:  # produtor mais exigente que o perfil: o limite dele vira o ideal
+        heat = replace(current, ideal=tolerable_max_c, tolerable=None, source=PRODUCER_REGISTRY)
+    return ProfileAdjustment({"producer": producer}, {"temperature_max_c": heat})

@@ -2,7 +2,7 @@
 
 Idempotente sem transação entre tabelas: se cair entre gravar o core e marcar o raw,
 a mensagem volta, o INSERT no core não duplica (UNIQUE raw_event_id), o snapshot é
-recalculado de novo (ADR-0022) e o status é marcado.
+recalculado de novo (ADR-0022), o anti-spam não repete o alerta (ADR-0028) e o status é marcado.
 """
 
 from collections.abc import Callable, Mapping
@@ -43,6 +43,8 @@ class Snapshot(Protocol):
 
 
 Handler = Callable[[UUID], str]
+# Depois do snapshot atualizado: avalia a janela e registra o alerta, se houver (ADR-0028).
+CheckAlert = Callable[[str, str], object]
 
 
 def handle(body: str, handlers: Mapping[str, Handler]) -> str:
@@ -64,6 +66,7 @@ def process_weather(
     raw: RawEvents,
     core: CanonicalStore[weather_forecast.WeatherForecast],
     snapshot: Snapshot,
+    check_alert: CheckAlert,
 ) -> str:
     row = _load(raw, event_id)
     # Unidade ou fuso errado levanta ValueError: é bug na ingestão, então vai para a DLQ.
@@ -71,6 +74,7 @@ def process_weather(
         weather_forecast.from_raw(row.id, row.tenant_id, row.field_id, row.ingested_at, row.payload)
     )
     snapshot.refresh(row.tenant_id, row.field_id)
+    check_alert(row.tenant_id, row.field_id)
     raw.set_status(event_id, "processed")
     return "processed"
 
@@ -81,6 +85,7 @@ def process_field_operation(
     core: CanonicalStore[field_operation.FieldOperation],
     snapshot: Snapshot,
     fields: Fields,
+    check_alert: CheckAlert,
 ) -> str:
     row = _load(raw, event_id)
     if not fields.exists(row.tenant_id, row.field_id):
@@ -97,5 +102,6 @@ def process_field_operation(
         return "rejected"
     core.insert(op)
     snapshot.refresh(row.tenant_id, row.field_id)
+    check_alert(row.tenant_id, row.field_id)
     raw.set_status(event_id, "processed")
     return "processed"

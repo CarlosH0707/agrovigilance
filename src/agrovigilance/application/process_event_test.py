@@ -57,9 +57,15 @@ class FakeCore:
 class FakeSnapshot:
     def __init__(self):
         self.refreshed = []
+        self.checked = []
 
     def refresh(self, tenant_id, field_id):
         self.refreshed.append((tenant_id, field_id))
+
+    def check_alert(self, tenant_id, field_id):
+        # O alerta só é avaliado com o snapshot já atualizado.
+        assert self.refreshed[-1] == (tenant_id, field_id)
+        self.checked.append((tenant_id, field_id))
 
 
 class FakeFields:
@@ -79,10 +85,10 @@ def test_weather_goes_to_core_and_raw_is_processed():
     raw, core, snapshot = FakeRaw(WEATHER_PAYLOAD), FakeCore(), FakeSnapshot()
     event_id = only_id(raw)
 
-    assert process_weather(event_id, raw, core, snapshot) == "processed"
+    assert process_weather(event_id, raw, core, snapshot, snapshot.check_alert) == "processed"
     assert core.items[event_id].wind_speed_kmh == 7.2
     assert core.items[event_id].fetched_at == NOW  # o ingested_at do raw
-    assert snapshot.refreshed == [("t1", "f1")]
+    assert snapshot.refreshed == snapshot.checked == [("t1", "f1")]
     assert raw.status == {event_id: "processed"}
 
 
@@ -90,10 +96,12 @@ def test_processing_twice_keeps_one_canonical_row():
     raw, core, snapshot = FakeRaw({"type": "pulverizacao_concluida"}), FakeCore(), FakeSnapshot()
     event_id = only_id(raw)
 
-    process_field_operation(event_id, raw, core, snapshot, FakeFields())
-    process_field_operation(event_id, raw, core, snapshot, FakeFields())
+    process_field_operation(event_id, raw, core, snapshot, FakeFields(), snapshot.check_alert)
+    process_field_operation(event_id, raw, core, snapshot, FakeFields(), snapshot.check_alert)
     assert list(core.items) == [event_id]
-    assert snapshot.refreshed == [("t1", "f1")] * 2  # recalcular de novo é inofensivo
+    assert (
+        snapshot.refreshed == snapshot.checked == [("t1", "f1")] * 2
+    )  # recalcular de novo é inofensivo
     assert raw.status == {event_id: "processed"}
 
 
@@ -101,7 +109,10 @@ def test_invalid_operation_is_rejected_without_error():
     raw, core, snapshot = FakeRaw({"type": "colheita"}), FakeCore(), FakeSnapshot()
     event_id = only_id(raw)
 
-    assert process_field_operation(event_id, raw, core, snapshot, FakeFields()) == "rejected"
+    assert (
+        process_field_operation(event_id, raw, core, snapshot, FakeFields(), snapshot.check_alert)
+        == "rejected"
+    )
     assert core.items == {}
     assert snapshot.refreshed == []
     assert raw.status == {event_id: "rejected"}
@@ -112,14 +123,14 @@ def test_bad_weather_unit_raises_so_the_message_goes_back():
     raw, core, snapshot = FakeRaw(payload), FakeCore(), FakeSnapshot()
 
     with pytest.raises(ValueError, match="unidade"):
-        process_weather(only_id(raw), raw, core, snapshot)
+        process_weather(only_id(raw), raw, core, snapshot, snapshot.check_alert)
     assert snapshot.refreshed == []
     assert raw.status == {}
 
 
 def test_missing_raw_row_raises():
     with pytest.raises(LookupError):
-        process_weather(uuid4(), FakeRaw(), FakeCore(), FakeSnapshot())
+        process_weather(uuid4(), FakeRaw(), FakeCore(), FakeSnapshot(), FakeSnapshot().check_alert)
 
 
 def test_handle_routes_by_source():
@@ -149,7 +160,9 @@ def test_operation_for_an_unregistered_field_is_rejected():
     raw, core, snapshot = FakeRaw({"type": "pulverizacao_concluida"}), FakeCore(), FakeSnapshot()
     event_id = only_id(raw)
 
-    status = process_field_operation(event_id, raw, core, snapshot, FakeFields(("t1", "outro")))
+    status = process_field_operation(
+        event_id, raw, core, snapshot, FakeFields(("t1", "outro")), snapshot.check_alert
+    )
 
     assert status == "rejected"
     assert raw.status[event_id] == "rejected"

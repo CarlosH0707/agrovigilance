@@ -50,6 +50,17 @@ class HourForecast:
 
 
 @dataclass(frozen=True)
+class SprayingSnapshot:
+    """O que a regra precisa de read.field_snapshot: previsão e o agendamento em aberto."""
+
+    forecast: list[HourForecast]
+    scheduled_for: datetime | None
+    product: str | None
+    product_class: str | None
+    equipment: str | None
+
+
+@dataclass(frozen=True)
 class Violation:
     target_hour: datetime
     condition: str  # campo do perfil (ex.: "wind_max_kmh") ou SAME_DAY_RAIN

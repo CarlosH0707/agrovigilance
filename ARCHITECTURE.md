@@ -80,6 +80,7 @@ O worker ([ADR-0021](docs/decisions/0021-worker-em-loop-com-long-polling.md)) ro
 2. Valida a mensagem (`source` + `event_id`) e lê a linha do raw. Apontamento de talhão não cadastrado em `core.fields` vira `rejected` ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)).
 3. Converte para o formato canônico e grava em `core` com `ON CONFLICT (raw_event_id) DO NOTHING`.
 4. Recalcula a linha do talhão em `read.field_snapshot` a partir de `core` ([ADR-0022](docs/decisions/0022-field-snapshot-recalculado-por-talhao.md)).
+   Em seguida avalia a pulverização agendada (perfil da cultura + ajustes de região, produtor, produto e equipamento) e passa o resultado pelo anti-spam: o primeiro alerta só na véspera (≤ 24 h), depois só quando o nível muda, com 4 h de intervalo mínimo, exceto se piorar. O alerta é gravado em `core.alerts` com os motivos em `core.alert_violations`; o envio é do canal ([ADR-0028](docs/decisions/0028-anti-spam-de-alertas.md)).
 5. Marca o raw como `processed` (ou `rejected`, se o apontamento for inválido) e **só então** apaga a mensagem.
 6. Erro inesperado: não apaga. A mensagem volta após o visibility timeout e, no 3º recebimento, vai para a DLQ. Se o erro for de infraestrutura (banco fora), o worker registra, espera 5 s e segue.
 7. Corrigida a causa, `uv run --env-file .env python scripts/redrive_dlq.py` devolve as mensagens da DLQ para a fila de origem ([ADR-0023](docs/decisions/0023-redrive-nativo-da-dlq.md)).
@@ -91,7 +92,7 @@ Três schemas ([ADR-0010](docs/decisions/0010-schemas-do-banco.md)). Toda mudan�
 | Schema | Conteúdo | Regra |
 |---|---|---|
 | `raw` | Dados como chegaram, uma tabela por fonte | Só `INSERT` |
-| `core` | Eventos canônicos, `tenants`, `fields`, alertas enviados | Fonte da verdade do domínio |
+| `core` | Eventos canônicos, cadastro, alertas (`alerts` + `alert_violations`) | Fonte da verdade do domínio |
 | `read` | Read models (`field_snapshot`) | Reconstruível a partir de `core` |
 
 ### `raw.open_meteo_events` e `raw.field_events`

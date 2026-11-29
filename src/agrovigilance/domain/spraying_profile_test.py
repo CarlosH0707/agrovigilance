@@ -10,6 +10,7 @@ from agrovigilance.domain.spraying_profile import (
     BoundKind,
     ProfileAdjustment,
     Severity,
+    producer_temperature,
     resolve_profile,
 )
 
@@ -158,3 +159,22 @@ def test_every_registered_adjustment_resolves():
     for adjustment in ADJUSTMENTS:
         context = ApplicationContext(crop="cafe", **adjustment.match)
         resolve_profile(context)
+
+
+def test_producer_temperature_widens_the_tolerable_heat():
+    adjustment = producer_temperature("cafe", "p1", 35)
+    profile = resolve_profile(
+        ApplicationContext(crop="cafe", producer="p1"), adjustments=(adjustment,)
+    )
+    assert (profile.temperature_max_c.ideal, profile.temperature_max_c.tolerable) == (30, 35)
+    assert profile.temperature_max_c.reason == COFFEE.temperature_max_c.reason
+
+
+def test_stricter_producer_temperature_becomes_the_ideal():
+    heat = producer_temperature("cafe", "p1", 28).changes["temperature_max_c"]
+    assert (heat.ideal, heat.tolerable) == (28, None)
+
+
+def test_producer_temperature_needs_a_value_and_a_known_crop():
+    assert producer_temperature("cafe", "p1", None) is None
+    assert producer_temperature("milho", "p1", 35) is None
