@@ -1,0 +1,100 @@
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from agrovigilance.application.check_spraying_alert import check
+from agrovigilance.domain.alert_policy import LastAlert
+from agrovigilance.domain.field import Field
+from agrovigilance.domain.spraying_window import HourForecast, Level, SprayingSnapshot
+
+NOW = datetime(2026, 11, 27, 9, tzinfo=UTC)  # 6h no ES
+SCHEDULED = NOW + timedelta(hours=4)  # 10h no ES
+FIELD = Field(
+    producer_id="p1",
+    field_id="f1",
+    name="Café",
+    crop="cafe",
+    area_ha=36,
+    latitude=-18.7,
+    longitude=-40.4,
+    region="ES",
+    timezone=ZoneInfo("America/Sao_Paulo"),
+    temperature_tolerable_max_c=None,
+)
+
+
+def forecast(temperature=25.0):
+    good = HourForecast(NOW, temperature, 70, 0, 8)  # 8 km/h a 10 m ≈ 6 km/h a 2 m
+    return [replace(good, target_hour=NOW + timedelta(hours=h)) for h in range(72)]
+
+
+def snapshot(temperature=25.0, scheduled_for=SCHEDULED, equipment="trator"):
+    return SprayingSnapshot(forecast(temperature), scheduled_for, None, None, equipment)
+
+
+class FakeSnapshots:
+    def __init__(self, snap):
+        self.snap = snap
+
+    def get(self, tenant_id, field_id):
+        return self.snap
+
+
+class FakeFields:
+    def __init__(self, field=FIELD):
+        self.field = field
+
+    def get(self, tenant_id, field_id):
+        return self.field
+
+
+class FakeAlerts:
+    def __init__(self):
+        self.recorded = []  # (assessment, created_at)
+
+    def record_if(self, tenant_id, field_id, assessment, now, decide):
+        same = [(a, t) for a, t in self.recorded if a.scheduled_for == assessment.scheduled_for]
+        last = LastAlert(same[-1][0].level, same[-1][1]) if same else None
+        if not decide(last):
+            return False
+        self.recorded.append((assessment, now))
+        return True
+
+
+def run(snap, alerts, field=FIELD, now=NOW):
+    return check("p1", "f1", FakeSnapshots(snap), FakeFields(field), alerts, lambda: now)
+
+
+def test_records_the_first_alert_and_not_the_repetition():
+    alerts = FakeAlerts()
+    assert run(snapshot(), alerts).level is Level.OK
+    assert run(snapshot(), alerts) is None  # reentrega ou nova coleta igual
+    assert len(alerts.recorded) == 1
+
+
+def test_records_again_when_it_gets_worse():
+    alerts = FakeAlerts()
+    run(snapshot(), alerts)
+    worse = run(snapshot(temperature=33), alerts, now=NOW + timedelta(minutes=30))
+    assert worse.level in (Level.POSTPONE, Level.NO_WINDOW)
+    assert len(alerts.recorded) == 2
+
+
+def test_producer_tolerance_from_the_registry_reaches_the_rule():
+    tolerant = replace(FIELD, temperature_tolerable_max_c=35)
+    assert run(snapshot(temperature=33), FakeAlerts(), field=tolerant).level is Level.ATTENTION
+
+
+def test_nothing_without_an_open_schedule_a_field_or_a_crop_profile():
+    alerts = FakeAlerts()
+    assert run(snapshot(scheduled_for=None), alerts) is None
+    assert check("p1", "f1", FakeSnapshots(None), FakeFields(), alerts, lambda: NOW) is None
+    assert run(snapshot(), alerts, field=None) is None
+    assert run(snapshot(), alerts, field=replace(FIELD, crop="milho")) is None
+    assert alerts.recorded == []
+
+
+def test_schedule_beyond_the_eve_waits():
+    alerts = FakeAlerts()
+    assert run(snapshot(scheduled_for=NOW + timedelta(hours=30)), alerts) is None
+    assert alerts.recorded == []

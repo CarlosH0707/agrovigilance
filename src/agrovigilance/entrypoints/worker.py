@@ -7,11 +7,13 @@ import logging
 import signal
 import threading
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from functools import partial
 
 import boto3
 import psycopg
 
+from agrovigilance.application import check_spraying_alert
 from agrovigilance.application.process_event import (
     Handler,
     handle,
@@ -19,6 +21,7 @@ from agrovigilance.application.process_event import (
     process_weather,
 )
 from agrovigilance.infrastructure.database.connection import conninfo_from_env
+from agrovigilance.infrastructure.database.core.alerts.repository import AlertRepository
 from agrovigilance.infrastructure.database.core.field_operations.repository import (
     FieldOperationRepository,
 )
@@ -41,19 +44,29 @@ log = logging.getLogger(__name__)
 
 def handlers_for(conn: psycopg.Connection) -> dict[str, Handler]:
     snapshot = FieldSnapshotRepository(conn)
+    fields = FieldRepository(conn)
+    check_alert = partial(
+        check_spraying_alert.check,
+        snapshots=snapshot,
+        fields=fields,
+        alerts=AlertRepository(conn),
+        now=lambda: datetime.now(UTC),
+    )
     return {
         "open_meteo_events": partial(
             process_weather,
             raw=OpenMeteoEventRepository(conn),
             core=WeatherForecastRepository(conn),
             snapshot=snapshot,
+            check_alert=check_alert,
         ),
         "field_events": partial(
             process_field_operation,
             raw=FieldEventRepository(conn),
             core=FieldOperationRepository(conn),
             snapshot=snapshot,
-            fields=FieldRepository(conn),
+            fields=fields,
+            check_alert=check_alert,
         ),
     }
 
