@@ -35,7 +35,7 @@ Ritmo: **45–60 min por semana** (quartas). Cada item cabe em uma sessão. Uma 
 - [x] `field_snapshot` por talhão, recalculado a partir de `core` (ADR-0022)
 - [x] Teste de DLQ e redrive, com redrive nativo por script (ADR-0023)
 
-## Fase 3 — Harness e alertas
+## Fase 3 — Harness e alertas ⏸️ pausada no `ConsoleChannel` até a Fase 3.5
 
 **Pronto quando:** a regra de janela de pulverização gera um alerta no console, sem repetir o mesmo alerta dentro da janela de anti-spam.
 
@@ -45,6 +45,27 @@ Ritmo: **45–60 min por semana** (quartas). Cada item cabe em uma sessão. Uma 
 - [x] Anti-spam de alertas: primeiro na véspera, depois só se o nível mudar, intervalo mínimo de 4 h salvo piora (ADR-0028)
 - [ ] `ConsoleChannel`
 - [ ] Texto do alerta por template, sem LLM (ADR-0020)
+
+## Fase 3.5 — Endurecimento (antes do `ConsoleChannel`)
+
+Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutação com mutmut: 91% dos mutantes mortos). Nenhum dado corrompido hoje, mas há testes que não pegam bug real na lógica arriscada e três bugs latentes (itens 5, 6 e 7). A regra é **estrutura em vez de prosa**: cada regra que hoje só está escrita vira lint, tipo ou teste que falha sozinho.
+
+> Exceção às regras do topo: a 3.5 começa com a Fase 3 incompleta (decisão de 2026-11-29: endurecer antes de construir o envio de alertas). O item 9, se a mudança vier, não cabe numa quarta só.
+
+**Pronto quando:** `ruff check`, `lint-imports`, `pyright src` e o teste do manifesto de migrations passam; os testes dos itens 2 e 3 existem e falham se o comportamento que cobrem for quebrado; os itens 5, 6 e 7 estão corrigidos; e o item 9 provou que não há alerta falso ou o recálculo foi corrigido com ADR.
+
+1. [ ] Gates de estrutura *(ADR)*: `ruff`, `import-linter` e `pydantic` declarados no `pyproject`, regras extras do ruff, contrato de camadas (ADR-0017), manifesto de checksums das migrations com teste (hoje só o banco que já aplicou protege) e recusa de migration com versão menor que a última aplicada
+2. [ ] Testes da janela de pulverização e do fuso: fuso exótico no conftest, `now` com segundos, campos do resultado, equipamento e produto no contexto, borda da tolerância do produtor, chave do webhook fixa
+3. [ ] Testes de contrato na integração: `fetched_at` vem da coleta, anti-spam compara com o último alerta, dois workers com o lock, reentrega no core do clima, resposta da Open-Meteo aceita pelo worker
+4. [ ] Índices por talhão no `core` e remoção dos índices sem uso no `raw` (migration nova)
+5. [ ] Validar a resposta da Open-Meteo na coleta: o poller não grava o que o worker rejeita *(ADR; revisa ADR-0018/0019)*
+6. [ ] Tenant na chave de idempotência do webhook *(ADR; revisa o ADR-0002 e a frase do ADR-0018 sobre o hash do webhook)*
+7. [ ] Republicar evento preso em `received` (a varredura que o ADR-0004 prometeu) via o primeiro comando do CLI do projeto `scripts/agv.py` *(ADR do CLI)*
+8. [ ] CLI do projeto, demais comandos (worker uma vez, enviar webhook, ver snapshot, espiar a DLQ) e feature map do QA
+9. [ ] Provar se o recálculo do snapshot e do anti-spam a cada hora da coleta gera alerta falso; se gerar, ADR para recalcular uma vez por talhão e coleta *(prova: 1 sessão; mudança, se vier: 2 sessões)*
+10. [ ] Verificador de tipos (pyright) em `src` *(ADR)*
+11. [ ] Tipos do domínio: enums nos ajustes do perfil, status do raw com CHECK, tipo único da mensagem da fila
+12. [ ] Limpeza: tirar `last_operation_type`/`last_operation_at` do snapshot e `brand` do contexto (sem uso; nota de status nos ADR-0022 e ADR-0024), juntar o SELECT duplicado dos talhões, pôr o `ARCHITECTURE.md` em dia
 
 ## Fase 4 — WhatsApp e cotações
 

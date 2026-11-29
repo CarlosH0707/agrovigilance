@@ -16,7 +16,7 @@ Quem toca uma lavoura olha dez telas diferentes para decidir se dá para pulveri
 
 ## Estado atual
 
-✅ **Fases 0, 1 e 2 concluídas**: documentação, setup (Python + Postgres 19 + Floci), migrations, fila + DLQ, webhook e poller da Open-Meteo idempotentes, worker que leva os eventos para `core` e `read.field_snapshot`, DLQ com redrive. Próxima: **Fase 3** (harness e alertas). Veja o [ROADMAP](ROADMAP.md).
+✅ **Fases 0, 1 e 2 concluídas**: documentação, setup (Python + Postgres 19 + Floci), migrations, fila + DLQ, webhook e poller da Open-Meteo idempotentes, worker que leva os eventos para `core` e `read.field_snapshot`, DLQ com redrive. Em andamento: **Fase 3** (harness e alertas), pausada para a **Fase 3.5** (endurecimento). Veja o [ROADMAP](ROADMAP.md).
 
 ## Documentação
 
