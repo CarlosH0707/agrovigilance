@@ -15,7 +15,7 @@ Instruções para agentes de IA (Claude Code, Codex, etc.) e para quem mais cont
 3. **Siga o roadmap.** Não adiante fases. Se a tarefa exigir algo de uma fase futura, pergunte.
 4. **Nunca commite direto na `main`** (a partir da Fase 1). Cada task tem sua branch `feature/<descricao>` ou `release/<marco>`, criada a partir da `main` atualizada. No fim da task: `git merge --no-ff` na `main` e a branch é apagada. Detalhes em [ADR-0008](docs/decisions/0008-fluxo-de-branches.md).
 5. **Commits pequenos**, mensagem em português no imperativo (`adiciona tabela raw.field_events`). Não faça commit, merge nem push sem o dono pedir.
-6. **Mudança no banco só por migration** em `migrations/V<NNNN>__<nome>.sql` (padrão do Flyway, 4 dígitos, snake_case), aplicada com `uv run --env-file .env python scripts/migrate.py`. Migration aplicada não se edita: crie outra. Ver [ADR-0009](docs/decisions/0009-migrations-versionadas.md) e [ADR-0013](docs/decisions/0013-migrations-no-padrao-flyway-com-runner-proprio.md).
+6. **Mudança no banco só por migration** em `migrations/V<NNNN>__<nome>.sql` (padrão do Flyway, 4 dígitos, snake_case), aplicada com `uv run --env-file .env python scripts/migrate.py`. Migration aplicada não se edita: crie outra, e acrescente a linha dela ao manifesto: `cd migrations && sha256sum V<NNNN>__<nome>.sql >> checksums.sha256`. Ver [ADR-0009](docs/decisions/0009-migrations-versionadas.md) e [ADR-0013](docs/decisions/0013-migrations-no-padrao-flyway-com-runner-proprio.md) e [ADR-0029](docs/decisions/0029-gates-automaticos-de-estrutura.md).
 7. **Sem segredos no repo.** Configuração via variáveis de ambiente; `.env` fica fora do git.
 
 ## Decisões de projeto
@@ -31,7 +31,7 @@ Toda decisão de arquitetura, stack ou trade-off vira um **ADR** em [`docs/decis
 - Python 3.14, pacote em `src/agrovigilance/`, dependências com `uv` ([ADR-0011](docs/decisions/0011-python-uv-e-testes.md)).
 - **Camadas** ([ADR-0017](docs/decisions/0017-camadas-dentro-do-pacote.md)): `domain/` (regras puras, sem IO), `application/` (casos de uso + portas `Protocol`), `infrastructure/` (`database/<schema>/<tabela>/` com `repository.py` e `queries/` com um `.sql` por query; `queues/<fila>/publisher.py`; clientes de APIs externas em `<api>/client.py`), `entrypoints/` (API, poller, depois worker). `domain` não importa outras camadas; o pacote nunca importa de `scripts/`.
 - Nomes de código em inglês; documentação e commits em português.
-- **Toda lógica nova chega com teste unitário** (`pytest`), sem banco nem fila: use fakes atrás de interfaces simples. Rode a suíte antes de dizer que algo está pronto.
+- **Toda lógica nova chega com teste unitário** (`pytest`), sem banco nem fila: use fakes atrás de interfaces simples. Antes de dizer que algo está pronto, rode os gates ([ADR-0029](docs/decisions/0029-gates-automaticos-de-estrutura.md)): `uv run ruff check . && uv run lint-imports && uv run pytest`.
 - **O que só o banco garante** (constraints, `ON CONFLICT`, migrations) ganha teste de integração em `tests/integration/` com testcontainers, rodado com `uv run pytest -m integration` ([ADR-0014](docs/decisions/0014-testes-de-integracao-com-testcontainers.md)).
 - **Teste unitário fica ao lado do módulo**: `foo.py` → `foo_test.py` na mesma pasta. `tests/` é só para config/fixtures compartilhadas, o smoke test e `tests/integration/` ([ADR-0012](docs/decisions/0012-testes-ao-lado-do-codigo.md)).
 - Banco organizado nos schemas `raw`, `core` e `read` ([ADR-0010](docs/decisions/0010-schemas-do-banco.md)).

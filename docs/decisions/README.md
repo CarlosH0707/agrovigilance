@@ -33,6 +33,8 @@ Status possíveis: `proposta` · `aceita` · `substituída por ADR-NNNN` · `des
 | [0025](0025-previsao-de-7-dias.md) | Previsão de 7 dias, sugestão de horário só até 72 h | aceita |
 | [0026](0026-cadastro-de-produtores-e-talhoes.md) | Cadastro de produtores, contatos, propriedades e talhões no banco | aceita |
 | [0027](0027-produto-e-equipamento-no-agendamento.md) | Produto e equipamento no agendamento, com catálogo de produtos | aceita |
+| [0028](0028-anti-spam-de-alertas.md) | Anti-spam de alertas da janela de pulverização | aceita |
+| [0029](0029-gates-automaticos-de-estrutura.md) | Gates automáticos de estrutura | aceita |
 
 ## Template
 

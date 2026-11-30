@@ -54,7 +54,7 @@ Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutaç�
 
 **Pronto quando:** `ruff check`, `lint-imports`, `pyright src` e o teste do manifesto de migrations passam; os testes dos itens 2 e 3 existem e falham se o comportamento que cobrem for quebrado; os itens 5, 6 e 7 estão corrigidos; e o item 9 provou que não há alerta falso ou o recálculo foi corrigido com ADR.
 
-1. [ ] Gates de estrutura *(ADR)*: `ruff`, `import-linter` e `pydantic` declarados no `pyproject`, regras extras do ruff, contrato de camadas (ADR-0017), manifesto de checksums das migrations com teste (hoje só o banco que já aplicou protege) e recusa de migration com versão menor que a última aplicada
+1. [x] Gates de estrutura *(ADR)*: `ruff`, `import-linter` e `pydantic` declarados no `pyproject`, regras extras do ruff, contrato de camadas (ADR-0017), manifesto de checksums das migrations com teste (hoje só o banco que já aplicou protege) e recusa de migration com versão menor que a última aplicada
 2. [ ] Testes da janela de pulverização e do fuso: fuso exótico no conftest, `now` com segundos, campos do resultado, equipamento e produto no contexto, borda da tolerância do produtor, chave do webhook fixa
 3. [ ] Testes de contrato na integração: `fetched_at` vem da coleta, anti-spam compara com o último alerta, dois workers com o lock, reentrega no core do clima, resposta da Open-Meteo aceita pelo worker
 4. [ ] Índices por talhão no `core` e remoção dos índices sem uso no `raw` (migration nova)
