@@ -10,6 +10,7 @@ dependencies = [
     "boto3>=1.44.11",
     "fastapi>=0.165.0",
     "psycopg[binary]>=3.3.9",
+    "pydantic>=2.14.4",
     "uvicorn>=0.54.0",
 ]
 
@@ -31,9 +32,42 @@ markers = ["integration: precisa de Docker (testcontainers); rode com -m integra
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "import-linter>=2.17",
     "pytest>=9.2.0",
+    "ruff>=0.17.6",
     "testcontainers[postgres]>=4.15.0",
 ]
 
 [tool.ruff]
 line-length = 100  # o estilo que o código já seguia
+
+[tool.ruff.lint]
+extend-select = ["B", "UP", "BLE", "DTZ", "PTH", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"*_test.py" = ["S101"]
+"tests/**" = ["S101"]
+"tests/integration/**" = ["S608"]  # SQL com nome de tabela montado nos testes
+
+# Camadas do ADR-0017 viram contrato: `uv run lint-imports` falha se alguém cruzar a fronteira.
+[tool.importlinter]
+root_package = "agrovigilance"
+include_external_packages = true  # para proibir `scripts` e as libs de IO no domain
+
+[[tool.importlinter.contracts]]
+name = "Camadas (ADR-0017): entrypoints > application | infrastructure > domain"
+type = "layers"
+containers = ["agrovigilance"]
+layers = ["entrypoints", "application | infrastructure", "domain"]
+
+[[tool.importlinter.contracts]]
+name = "O pacote nunca importa de scripts/ (ADR-0013, ADR-0017)"
+type = "forbidden"
+source_modules = ["agrovigilance"]
+forbidden_modules = ["scripts"]
+
+[[tool.importlinter.contracts]]
+name = "domain e application sem IO (ADR-0017)"
+type = "forbidden"
+source_modules = ["agrovigilance.domain", "agrovigilance.application"]
+forbidden_modules = ["psycopg", "boto3", "botocore", "fastapi", "uvicorn", "httpx", "urllib", "os", "socket"]

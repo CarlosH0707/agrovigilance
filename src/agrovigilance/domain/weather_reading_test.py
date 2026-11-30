@@ -44,4 +44,4 @@ def test_key_changes_with_identifying_fields(change):
 
 def test_naive_datetime_is_rejected():
     with pytest.raises(ValueError):
-        reading(target_hour=datetime(2026, 11, 26, 15, 0))
+        reading(target_hour=datetime(2026, 11, 26, 15, 0))  # noqa: DTZ001 - sem fuso de propósito

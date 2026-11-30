@@ -31,7 +31,9 @@ def fetch_forecast(
         }
     )
     url = os.environ.get("OPEN_METEO_URL", DEFAULT_URL)  # ex.: endpoint pago ou um mock
-    with urlopen(f"{url}?{query}", timeout=10) as response:
+    if not url.startswith(("http://", "https://")):
+        raise ValueError(f"OPEN_METEO_URL precisa começar por http:// ou https://: {url!r}")
+    with urlopen(f"{url}?{query}", timeout=10) as response:  # noqa: S310 - esquema checado acima
         return json.load(response)
 
 
