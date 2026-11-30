@@ -1,0 +1,2 @@
+migrations/*.sql -text
+migrations/checksums.sha256 -text

@@ -41,14 +41,15 @@ def discover(directory: Path) -> list[Migration]:
             raise MigrationError(
                 f"versão {version} repetida: {migrations[version].name} e {path.name}"
             )
-        sql = path.read_text(encoding="utf-8")
-        checksum = hashlib.sha256(sql.encode()).hexdigest()
+        raw = path.read_bytes()  # o checksum é o dos bytes, como o sha256sum
+        sql = raw.decode("utf-8")
+        checksum = hashlib.sha256(raw).hexdigest()
         migrations[version] = Migration(version, path.name, sql, checksum)
     return [migrations[v] for v in sorted(migrations)]
 
 
 def pending(migrations: list[Migration], applied: dict[str, str]) -> list[Migration]:
-    """Devolve o que falta aplicar; falha se uma migration aplicada mudou ou sumiu."""
+    """Devolve o que falta aplicar; falha se uma aplicada mudou ou sumiu, ou se há pendente atrás da última."""
     on_disk = {m.version: m for m in migrations}
     for version, checksum in applied.items():
         if version not in on_disk:
@@ -57,7 +58,14 @@ def pending(migrations: list[Migration], applied: dict[str, str]) -> list[Migrat
             raise MigrationError(
                 f"{on_disk[version].name} mudou depois de aplicada; crie uma migration nova"
             )
-    return [m for m in migrations if m.version not in applied]
+    todo = [m for m in migrations if m.version not in applied]
+    last = max(applied, default=None)
+    for m in todo:
+        if last is not None and m.version < last:
+            raise MigrationError(
+                f"{m.name} está pendente mas a última aplicada é a {last}; use a próxima versão"
+            )
+    return todo
 
 
 def migrate(conninfo: str, directory: Path = MIGRATIONS_DIR) -> list[str]:
