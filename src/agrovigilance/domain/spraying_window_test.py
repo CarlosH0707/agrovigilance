@@ -61,6 +61,7 @@ def test_tolerable_humidity_is_attention():
         at(4),
         52,
     )
+    assert violation.bound == COFFEE.humidity_min_pct
     assert violation.severity is Severity.TOLERABLE
 
 
@@ -126,9 +127,14 @@ def test_suggestion_accepts_rain_later_the_same_day():
 
 
 def test_suggestion_ignores_windows_that_are_only_tolerable():
+    # 84 horas úmidas demais: nenhuma janela serve. A agendada (h3-h4) viola umidade em h3 e h4 e vento em h3.
     humid = {f"h{i}": {"relative_humidity_pct": 52} for i in range(84)}
     humid["h3"] = {"relative_humidity_pct": 52, "wind_speed_kmh": 20}
-    assert assess_coffee(at(3), forecast(**humid)).level is Level.NO_WINDOW
+    result = assess_coffee(at(3), forecast(**humid))
+    assert result.level is Level.NO_WINDOW
+    assert sorted((v.condition, v.target_hour) for v in result.violations) == sorted(
+        [("humidity_min_pct", at(3)), ("wind_max_kmh", at(3)), ("humidity_min_pct", at(4))]
+    )
 
 
 def test_no_good_window_within_horizon_is_no_window():
@@ -211,3 +217,31 @@ def test_reads_the_snapshot_json_format():
     hour = HourForecast.from_snapshot(item)
     assert hour.target_hour == datetime(2026, 11, 26, 15, tzinfo=UTC)
     assert hour.wind_speed_kmh == 7.2
+
+
+def test_now_with_seconds_still_floors_to_the_hour():
+    # O worker usa datetime.now(UTC), com segundos e microssegundos.
+    now = NOW.replace(second=37, microsecond=123456)
+    blocked = forecast(h10={"wind_speed_kmh": 20})
+    assert assess(at(10), blocked, COFFEE, now, TZ).suggested_start == at(0)
+    assert assess(now, forecast(), COFFEE, now, TZ).level is Level.OK
+
+
+def test_rain_at_22h_local_the_same_day_is_attention():
+    # at(15) = 22h em Brasília, mas 1h do dia seguinte em UTC.
+    assert assess_coffee(at(3), forecast(h15=RAIN)).level is Level.ATTENTION
+
+
+def test_postpone_carries_the_scheduled_hour():
+    result = assess_coffee(at(3), forecast(h3={"wind_speed_kmh": 20}))
+    assert result.level is Level.POSTPONE
+    assert result.scheduled_for == at(3)
+
+
+def test_same_day_rain_violation_carries_hour_value_and_bound():
+    [violation] = assess_coffee(at(3), forecast(h12=RAIN)).violations
+    assert (violation.target_hour, violation.value, violation.bound) == (
+        at(12),
+        90,
+        COFFEE.rain_probability_max_pct,
+    )

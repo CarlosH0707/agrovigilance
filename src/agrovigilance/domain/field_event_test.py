@@ -47,3 +47,10 @@ def test_naive_datetime_is_rejected():
 def test_missing_required_field_is_rejected():
     with pytest.raises(ValidationError):
         FieldEvent(tenant_id="t1", field_id="f1", occurred_at="2026-11-25T10:00:00Z")
+
+
+def test_hash_key_is_a_fixed_value():
+    # Literal calculado fora do código: a chave não pode mudar entre deploys nem depender do TZ.
+    assert idempotency_key(event()) == (
+        "field_event:8233bdb4f652e5d6a5cf504702f22984ab3c95c55d7096b4bd53a63ef7648f09"
+    )
