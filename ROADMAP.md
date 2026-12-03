@@ -59,7 +59,7 @@ Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutaç�
 3. [x] Testes de contrato na integração: `fetched_at` vem da coleta, anti-spam compara com o último alerta, dois workers com o lock, reentrega no core do clima, resposta da Open-Meteo aceita pelo worker
 4. [x] Índices por talhão no `core` e remoção dos índices sem uso no `raw` (migration nova)
 5. [x] Validar a resposta da Open-Meteo na coleta: o poller não grava o que o worker rejeita *(ADR; revisa ADR-0018/0019)*
-6. [ ] Tenant na chave de idempotência do webhook *(ADR; revisa o ADR-0002 e a frase do ADR-0018 sobre o hash do webhook)*
+6. [x] Tenant na chave de idempotência do webhook *(ADR; revisa o ADR-0002 e a frase do ADR-0018 sobre o hash do webhook)*
 7. [ ] Republicar evento preso em `received` (a varredura que o ADR-0004 prometeu) via o primeiro comando do CLI do projeto `scripts/agv.py` *(ADR do CLI)*
 8. [ ] CLI do projeto, demais comandos (worker uma vez, enviar webhook, ver snapshot, espiar a DLQ) e feature map do QA
 9. [ ] Provar se o recálculo do snapshot e do anti-spam a cada hora da coleta gera alerta falso; se gerar, ADR para recalcular uma vez por talhão e coleta *(prova: 1 sessão; mudança, se vier: 2 sessões)*
