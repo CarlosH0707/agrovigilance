@@ -1,4 +1,7 @@
-"""Postgres e Floci descartáveis para testes de integração (ADR-0014, ADR-0015)."""
+"""Postgres e Floci descartáveis para tests/integration e tests/contracts.
+
+Ver ADR-0014, ADR-0015 e ADR-0030.
+"""
 
 import time
 import uuid
@@ -84,3 +87,9 @@ def tenant(db):
             (producer_id, "f1", farm_id),
         )
     return str(producer_id)
+
+
+@pytest.fixture
+def conn(tenant, db):
+    with psycopg.connect(db, autocommit=True) as conn:
+        yield conn
