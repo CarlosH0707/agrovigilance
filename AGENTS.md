@@ -34,6 +34,7 @@ Toda decisão de arquitetura, stack ou trade-off vira um **ADR** em [`docs/decis
 - **Toda lógica nova chega com teste unitário** (`pytest`), sem banco nem fila: use fakes atrás de interfaces simples. Antes de dizer que algo está pronto, rode os gates ([ADR-0029](docs/decisions/0029-gates-automaticos-de-estrutura.md)): `uv run ruff check . && uv run lint-imports && uv run pytest`.
 - **O que só o banco garante** (constraints, `ON CONFLICT`, migrations) ganha teste de integração em `tests/integration/` com testcontainers, rodado com `uv run pytest -m integration` ([ADR-0014](docs/decisions/0014-testes-de-integracao-com-testcontainers.md)).
 - **Teste unitário fica ao lado do módulo**: `foo.py` → `foo_test.py` na mesma pasta. `tests/` é só para config/fixtures compartilhadas, o smoke test e `tests/integration/` ([ADR-0012](docs/decisions/0012-testes-ao-lado-do-codigo.md)).
+- **Fuso da suíte:** o `conftest.py` da raiz fixa `TZ=Pacific/Kiritimati` (UTC+14) para todos os testes, para que código que use o fuso local da máquina quebre em qualquer ambiente. Teste que precise de outro fuso passa-o explicitamente (`ZoneInfo`).
 - Banco organizado nos schemas `raw`, `core` e `read` ([ADR-0010](docs/decisions/0010-schemas-do-banco.md)).
 - Tipagem nos limites (payloads externos, mensagens de fila, saída do LLM) com Pydantic.
 
