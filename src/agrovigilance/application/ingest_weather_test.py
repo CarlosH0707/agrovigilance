@@ -108,3 +108,20 @@ def test_collect_keeps_going_when_one_field_fails():
 
     assert isinstance(results[("p1", "a")], TimeoutError)
     assert len(results[("p1", "b")]) == 3
+
+
+def test_ca6_field_with_invalid_response_does_not_stop_the_others():
+    store, publisher = FakeStore(), FakePublisher()
+
+    def source(f, fetched_at):
+        if f.field_id == "a":
+            raise ValueError("resposta fora do formato")  # o que parse_forecast levanta
+        return readings(fetched_at)
+
+    results = collect([field("a"), field("b"), field("c")], source, store, publisher, FETCHED)
+
+    assert isinstance(results[("p1", "a")], ValueError)
+    assert len(results[("p1", "b")]) == 3
+    assert len(results[("p1", "c")]) == 0  # mesmas horas de "b": já gravadas
+    assert len(store.rows) == 3
+    assert len(publisher.messages) == 3

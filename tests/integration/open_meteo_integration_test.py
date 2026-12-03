@@ -20,8 +20,20 @@ pytestmark = pytest.mark.integration
 
 RESPONSE = {
     "utc_offset_seconds": 0,
-    "hourly_units": {"time": "iso8601", "wind_speed_10m": "km/h"},
-    "hourly": {"time": ["2026-11-25T12:00", "2026-11-25T13:00"], "wind_speed_10m": [5.2, 7.9]},
+    "hourly_units": {
+        "time": "iso8601",
+        "temperature_2m": "°C",
+        "relative_humidity_2m": "%",
+        "precipitation_probability": "%",
+        "wind_speed_10m": "km/h",
+    },
+    "hourly": {
+        "time": ["2026-11-25T12:00", "2026-11-25T13:00"],
+        "temperature_2m": [21.0, 20.5],
+        "relative_humidity_2m": [60, 62],
+        "precipitation_probability": [0, 5],
+        "wind_speed_10m": [5.2, 7.9],
+    },
 }
 
 
@@ -48,7 +60,8 @@ def test_same_fetch_twice_stores_and_publishes_each_hour_once(db, sqs):
         "weather:t1:f1:2026-11-25T13:00Z:2026-11-25T12:00Z",
     ]
     assert rows[1][2] == datetime(2026, 11, 25, 13, 0, tzinfo=UTC)
-    assert rows[1][3]["hourly"] == {"time": "2026-11-25T13:00", "wind_speed_10m": 7.9}
+    assert rows[1][3]["hourly"]["time"] == "2026-11-25T13:00"
+    assert rows[1][3]["hourly"]["wind_speed_10m"] == 7.9
     got = sqs.receive_message(QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=1)
     event_ids = sorted(json.loads(m["Body"])["event_id"] for m in got.get("Messages", []))
     assert event_ids == sorted(str(r[0]) for r in rows)
