@@ -1,6 +1,6 @@
 # 0019. Canonical payload: uma tabela por tipo de evento em `core`
 
-- **Status:** aceita (apontamento ampliado com produto e equipamento pelo [ADR-0027](0027-produto-e-equipamento-no-agendamento.md))
+- **Status:** aceita (apontamento ampliado com produto e equipamento pelo [ADR-0027](0027-produto-e-equipamento-no-agendamento.md); complementado pelo [ADR-0031](0031-validacao-open-meteo-na-coleta.md))
 - **Data:** 2026-11-25
 
 ## Contexto

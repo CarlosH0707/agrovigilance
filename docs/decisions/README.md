@@ -36,6 +36,7 @@ Status possíveis: `proposta` · `aceita` · `substituída por ADR-NNNN` · `des
 | [0028](0028-anti-spam-de-alertas.md) | Anti-spam de alertas da janela de pulverização | aceita |
 | [0029](0029-gates-automaticos-de-estrutura.md) | Gates automáticos de estrutura | aceita |
 | [0030](0030-testes-de-contrato.md) | Testes de contrato em `tests/contracts/` | aceita |
+| [0031](0031-validacao-open-meteo-na-coleta.md) | Validação da Open-Meteo na coleta com a regra do worker | aceita |
 
 ## Template
 
