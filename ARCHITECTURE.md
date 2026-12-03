@@ -55,7 +55,7 @@ entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), wor
 ## Fluxo de ingestão (Fase 1)
 
 1. A fonte chega (poll ou webhook) e calculamos a `idempotency_key`.
-2. `INSERT INTO raw.<fonte>_events ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`.
+2. `INSERT INTO raw.<fonte>_events ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING id` (no `raw.field_events`, `ON CONFLICT (tenant_id, idempotency_key)`: a chave é única por produtor, [ADR-0032](docs/decisions/0032-chave-de-idempotencia-do-webhook-por-produtor.md)).
 3. Sem `id` de volta → duplicata: responde OK e **não** publica nada.
 4. Com `id` → depois do commit, publica uma mensagem fina na fila (`source` + `event_id` + metadados, sem o payload).
 
@@ -102,7 +102,7 @@ Colunas comuns às duas (cada fonte pode ganhar colunas próprias):
 | Coluna | Tipo | Notas |
 |---|---|---|
 | `id` | UUID | PK, `DEFAULT uuidv7()` (ordenável por tempo) |
-| `idempotency_key` | text | UNIQUE |
+| `idempotency_key` | text | UNIQUE (no `raw.field_events`, junto com `tenant_id`) |
 | `tenant_id` | text | |
 | `field_id` | text | talhão |
 | `occurred_at` | timestamptz | quando o fato aconteceu |
@@ -110,7 +110,7 @@ Colunas comuns às duas (cada fonte pode ganhar colunas próprias):
 | `payload` | JSONB | payload bruto, como veio |
 | `status` | text | `received` → `processed` ou `rejected` ([ADR-0019](docs/decisions/0019-canonical-payload-por-tipo.md)); única coluna que muda |
 
-Índices: só a PK e a UNIQUE de `idempotency_key`; nenhuma query lê o raw por talhão ou por `payload`, então não há outros (V0010).
+Índices: só a PK e a UNIQUE (`idempotency_key`; no `raw.field_events`, `(tenant_id, idempotency_key)`, V0011); nenhuma query lê o raw por talhão ou por `payload`, então não há outros (V0010).
 
 ### `core.weather_forecasts` e `core.field_operations` (canonical payload)
 

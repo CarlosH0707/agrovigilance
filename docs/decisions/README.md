@@ -37,6 +37,7 @@ Status possíveis: `proposta` · `aceita` · `substituída por ADR-NNNN` · `des
 | [0029](0029-gates-automaticos-de-estrutura.md) | Gates automáticos de estrutura | aceita |
 | [0030](0030-testes-de-contrato.md) | Testes de contrato em `tests/contracts/` | aceita |
 | [0031](0031-validacao-open-meteo-na-coleta.md) | Validação da Open-Meteo na coleta com a regra do worker | aceita |
+| [0032](0032-chave-de-idempotencia-do-webhook-por-produtor.md) | Chave de idempotência do webhook por produtor | aceita |
 
 ## Template
 

@@ -86,6 +86,6 @@ def test_ca4_migrate_applies_v0010_on_db_already_at_v0009(db, tmp_path):
 
     applied = migrate(db)
 
-    assert applied == ["V0010__index_core_by_field_drop_unused_raw.sql"]
+    assert applied[0] == "V0010__index_core_by_field_drop_unused_raw.sql"
     with psycopg.connect(db) as c:
         assert FORECAST_IDX in index_defs(c, "core")

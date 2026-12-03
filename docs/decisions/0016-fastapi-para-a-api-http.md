@@ -2,6 +2,7 @@
 
 - **Status:** aceita
 - **Data:** 2026-11-25
+- **Nota:** a idempotência do webhook passou a ser por produtor: o `200 duplicate` vale para o mesmo `tenant_id` e `source_event_id` ([ADR-0032](0032-chave-de-idempotencia-do-webhook-por-produtor.md)).
 
 ## Contexto
 O `POST /webhooks/field` é o primeiro endpoint HTTP. O AGENTS.md pede tipagem com Pydantic nos limites, e a lógica arriscada (idempotência) precisa de teste unitário sem subir servidor.
