@@ -178,3 +178,14 @@ def test_stricter_producer_temperature_becomes_the_ideal():
 def test_producer_temperature_needs_a_value_and_a_known_crop():
     assert producer_temperature("cafe", "p1", None) is None
     assert producer_temperature("milho", "p1", 35) is None
+
+
+def test_producer_temperature_equal_to_the_ideal_has_no_tolerance():
+    heat = producer_temperature("cafe", "p1", 30).changes["temperature_max_c"]
+    assert (heat.ideal, heat.tolerable) == (30, None)
+
+
+@pytest.mark.parametrize(("kind", "ideal"), [(BoundKind.MAX, 30), (BoundKind.MIN, 55)])
+def test_tolerance_equal_to_the_ideal_is_rejected(kind, ideal):
+    with pytest.raises(ValueError):
+        bound(kind, ideal, ideal)

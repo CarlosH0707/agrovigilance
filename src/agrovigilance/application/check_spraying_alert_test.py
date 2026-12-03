@@ -9,6 +9,7 @@ from agrovigilance.domain.spraying_window import HourForecast, Level, SprayingSn
 
 NOW = datetime(2026, 11, 27, 9, tzinfo=UTC)  # 6h no ES
 SCHEDULED = NOW + timedelta(hours=4)  # 10h no ES
+HOT = 33  # acima do teto de temperatura do café
 FIELD = Field(
     producer_id="p1",
     field_id="f1",
@@ -23,13 +24,36 @@ FIELD = Field(
 )
 
 
-def forecast(temperature=25.0):
-    good = HourForecast(NOW, temperature, 70, 0, 8)  # 8 km/h a 10 m ≈ 6 km/h a 2 m
-    return [replace(good, target_hour=NOW + timedelta(hours=h)) for h in range(72)]
+def forecast(*, temperature=25.0, humidity=70, wind=8, hot_hours=None, rain_hour=None):
+    good = HourForecast(NOW, temperature, humidity, 0, wind)  # 8 km/h a 10 m ≈ 6 km/h a 2 m
+    hours = [replace(good, target_hour=NOW + timedelta(hours=h)) for h in range(72)]
+    for h in hot_hours or ():
+        hours[h] = replace(hours[h], temperature_c=HOT)
+    if rain_hour is not None:
+        hours[rain_hour] = replace(hours[rain_hour], precipitation_probability_pct=90)
+    return hours
 
 
-def snapshot(temperature=25.0, scheduled_for=SCHEDULED, equipment="trator"):
-    return SprayingSnapshot(forecast(temperature), scheduled_for, None, None, equipment)
+def snapshot(
+    *,
+    temperature=25.0,
+    scheduled_for=SCHEDULED,
+    equipment="trator",
+    product=None,
+    humidity=70,
+    wind=8,
+    hot_hours=None,
+    product_class=None,
+    rain_hour=None,
+):
+    hours = forecast(
+        temperature=temperature,
+        humidity=humidity,
+        wind=wind,
+        hot_hours=hot_hours,
+        rain_hour=rain_hour,
+    )
+    return SprayingSnapshot(hours, scheduled_for, product, product_class, equipment)
 
 
 class FakeSnapshots:
@@ -75,14 +99,14 @@ def test_records_the_first_alert_and_not_the_repetition():
 def test_records_again_when_it_gets_worse():
     alerts = FakeAlerts()
     run(snapshot(), alerts)
-    worse = run(snapshot(temperature=33), alerts, now=NOW + timedelta(minutes=30))
+    worse = run(snapshot(temperature=HOT), alerts, now=NOW + timedelta(minutes=30))
     assert worse.level in (Level.POSTPONE, Level.NO_WINDOW)
     assert len(alerts.recorded) == 2
 
 
 def test_producer_tolerance_from_the_registry_reaches_the_rule():
     tolerant = replace(FIELD, temperature_tolerable_max_c=35)
-    assert run(snapshot(temperature=33), FakeAlerts(), field=tolerant).level is Level.ATTENTION
+    assert run(snapshot(temperature=HOT), FakeAlerts(), field=tolerant).level is Level.ATTENTION
 
 
 def test_nothing_without_an_open_schedule_a_field_or_a_crop_profile():
@@ -98,3 +122,30 @@ def test_schedule_beyond_the_eve_waits():
     alerts = FakeAlerts()
     assert run(snapshot(scheduled_for=NOW + timedelta(hours=30)), alerts) is None
     assert alerts.recorded == []
+
+
+def test_guardrail_uses_the_field_timezone_in_the_use_case():
+    # Calor só nas horas agendadas (10h e 11h no ES): a sugestão é o início do dia, 6h no ES.
+    result = run(snapshot(hot_hours=(4, 5)), FakeAlerts())
+    assert result.level is Level.POSTPONE
+    assert result.suggested_start == NOW
+
+
+def test_equipment_reaches_the_profile():
+    # 2 km/h a 10 m ≈ 1,5 km/h a 2 m: abaixo do mínimo, exceto no trator.
+    weak = {"wind": 2}
+    assert run(snapshot(equipment=None, **weak), FakeAlerts()).level is Level.NO_WINDOW
+    assert run(snapshot(equipment="trator", **weak), FakeAlerts()).level is Level.OK
+
+
+def test_product_reaches_the_profile():
+    # Umidade de 58%: boa por padrão, abaixo dos 60% ideais do Opera.
+    assert run(snapshot(humidity=58), FakeAlerts()).level is Level.OK
+    assert run(snapshot(humidity=58, product="opera"), FakeAlerts()).level is Level.NO_WINDOW
+
+
+def test_product_class_reaches_the_profile():
+    # Chuva 5 h depois do fim da aplicação: bloqueia no perfil base; herbicida só exige 2 h secas.
+    assert run(snapshot(rain_hour=9), FakeAlerts()).level is Level.POSTPONE
+    herbicide = snapshot(rain_hour=9, product_class="herbicida")
+    assert run(herbicide, FakeAlerts()).level is Level.ATTENTION
