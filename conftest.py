@@ -6,3 +6,6 @@ os.environ["TZ"] = "Pacific/Kiritimati"
 time.tzset()
 if time.timezone != -14 * 3600:
     raise RuntimeError("TZ do conftest não aplicado (falta tzdata?)")
+
+# Fixtures de container (db, sqs, tenant...) valem para tests/integration e tests/contracts (ADR-0012, ADR-0030).
+pytest_plugins = ["tests.fixtures.containers"]

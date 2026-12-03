@@ -2,6 +2,7 @@
 
 - **Status:** aceita
 - **Data:** 2026-11-25
+- **Nota (2026-12-03):** ampliada pelo [ADR-0030](0030-testes-de-contrato.md): `tests/contracts/` e fixtures em `tests/fixtures/`.
 - **Antecipa:** os testes de integração que o [ADR-0011](0011-python-uv-e-testes.md) deixou para depois
 
 ## Contexto

@@ -2,6 +2,7 @@
 
 - **Status:** aceita
 - **Data:** 2026-11-25
+- **Nota (2026-12-03):** ampliada pelo [ADR-0030](0030-testes-de-contrato.md): `tests/contracts/` e fixtures em `tests/fixtures/`.
 
 ## Contexto
 O ADR-0011 definiu `pytest` e testes unitários desde o início, mas não disse onde os testes ficam. Uma pasta `tests/` espelhando `src/` separa o teste do código que ele cobre e fica dessincronizada quando módulos mudam de lugar.
