@@ -18,6 +18,7 @@ ALL = [
     "V0008__add_product_and_equipment_to_operations.sql",
     "V0009__create_core_alerts.sql",
     "V0010__index_core_by_field_drop_unused_raw.sql",
+    "V0011__unique_field_events_key_per_tenant.sql",
 ]
 
 
@@ -54,7 +55,7 @@ def test_duplicate_idempotency_key_inserts_once(db, table):
     insert = f"""
         INSERT INTO {table} (idempotency_key, tenant_id, field_id, occurred_at, payload)
         VALUES ('k1', 't1', 'f1', now(), '{{}}')
-        ON CONFLICT (idempotency_key) DO NOTHING
+        ON CONFLICT DO NOTHING
         RETURNING id
     """
     with psycopg.connect(db) as conn:
