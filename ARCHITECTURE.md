@@ -110,7 +110,7 @@ Colunas comuns às duas (cada fonte pode ganhar colunas próprias):
 | `payload` | JSONB | payload bruto, como veio |
 | `status` | text | `received` → `processed` ou `rejected` ([ADR-0019](docs/decisions/0019-canonical-payload-por-tipo.md)); única coluna que muda |
 
-Índices: `(field_id, occurred_at DESC)` e GIN em `payload`.
+Índices: só a PK e a UNIQUE de `idempotency_key`; nenhuma query lê o raw por talhão ou por `payload`, então não há outros (V0010).
 
 ### `core.weather_forecasts` e `core.field_operations` (canonical payload)
 
@@ -119,6 +119,7 @@ Formato interno por tipo de evento, com colunas tipadas ([ADR-0019](docs/decisio
 - Cada linha tem `raw_event_id` (UNIQUE + FK para o raw de origem), o que faz o reprocessamento da mesma mensagem não duplicar nada.
 - `core.weather_forecasts`: `target_hour`, `fetched_at` (= `raw.ingested_at`), `temperature_c`, `relative_humidity_pct`, `precipitation_probability_pct`, `wind_speed_kmh` (podem ser nulos). Unidade inesperada no payload é erro.
 - `core.field_operations`: `type` na lista fechada (`pulverizacao_agendada`, `pulverizacao_concluida`), `occurred_at` e `scheduled_for` (obrigatório no agendamento), mais `product` (id do catálogo de `domain/products.py` ou o texto como veio), `product_class` e `equipment` (listas fechadas, opcionais; equipamento nunca é assumido) ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)). O que não cabe vira `rejected` no raw, sem ir para a DLQ.
+- Índices do core, para a leitura por talhão do refresh: `weather_forecasts (tenant_id, field_id, target_hour, fetched_at DESC)` e `field_operations (tenant_id, field_id, occurred_at DESC)`, além de PK e UNIQUE de `raw_event_id`.
 
 ### Cadastro (Fase 3, [ADR-0026](docs/decisions/0026-cadastro-de-produtores-e-talhoes.md))
 

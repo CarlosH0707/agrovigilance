@@ -17,6 +17,7 @@ ALL = [
     "V0007__create_core_cadastro.sql",
     "V0008__add_product_and_equipment_to_operations.sql",
     "V0009__create_core_alerts.sql",
+    "V0010__index_core_by_field_drop_unused_raw.sql",
 ]
 
 
