@@ -41,6 +41,7 @@ Status possíveis: `proposta` · `aceita` · `substituída por ADR-NNNN` · `des
 | [0033](0033-cli-do-projeto-e-varredura-de-eventos-presos.md) | CLI do projeto (`scripts/agv.py`) e varredura de eventos presos | aceita |
 | [0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md) | Coleta da Open-Meteo como unidade de trabalho na fila | aceita |
 | [0035](0035-pyright-como-quarto-gate.md) | Pyright como quarto gate de estrutura | aceita |
+| [0036](0036-tenant-id-canonico-na-entrada.md) | `tenant_id` canônico na entrada do webhook | aceita |
 
 ## Template
 

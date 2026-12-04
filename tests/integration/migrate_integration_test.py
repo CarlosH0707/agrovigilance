@@ -19,6 +19,7 @@ ALL = [
     "V0009__create_core_alerts.sql",
     "V0010__index_core_by_field_drop_unused_raw.sql",
     "V0011__unique_field_events_key_per_tenant.sql",
+    "V0012__check_raw_status.sql",
 ]
 
 

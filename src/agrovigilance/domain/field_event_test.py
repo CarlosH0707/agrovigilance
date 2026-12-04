@@ -5,7 +5,9 @@ from pydantic import ValidationError
 
 from agrovigilance.domain.field_event import FieldEvent, idempotency_key
 
-BASE = {"tenant_id": "t1", "field_id": "f1", "type": "spray_scheduled"}
+TENANT = "7b0e1f3a-5c2d-4e8b-9a61-3f4d2c1b0a99"
+OTHER_TENANT = "0c9d8e7f-6a5b-4c3d-8e2f-1a0b9c8d7e6f"
+BASE = {"tenant_id": TENANT, "field_id": "f1", "type": "spray_scheduled"}
 
 
 def event(**overrides):
@@ -31,7 +33,7 @@ def test_key_hash_is_deterministic_and_ignores_timezone_notation():
     [
         {"type": "spray_completed"},
         {"field_id": "f2"},
-        {"tenant_id": "t2"},
+        {"tenant_id": OTHER_TENANT},
         {"occurred_at": "2026-11-25T10:00:01Z"},
     ],
 )
@@ -46,11 +48,31 @@ def test_naive_datetime_is_rejected():
 
 def test_missing_required_field_is_rejected():
     with pytest.raises(ValidationError):
-        FieldEvent(tenant_id="t1", field_id="f1", occurred_at="2026-11-25T10:00:00Z")
+        FieldEvent(tenant_id=TENANT, field_id="f1", occurred_at="2026-11-25T10:00:00Z")
 
 
 def test_hash_key_is_a_fixed_value():
     # Literal calculado fora do código: a chave não pode mudar entre deploys nem depender do TZ.
     assert idempotency_key(event()) == (
-        "field_event:8233bdb4f652e5d6a5cf504702f22984ab3c95c55d7096b4bd53a63ef7648f09"
+        "field_event:c4ee9862b69a1d2163e562a0ce308d4587dbfd2cdc5e9408f3d3da6db1fc55d0"
     )
+
+
+@pytest.mark.parametrize(
+    "tenant_id",
+    [
+        TENANT.upper(),
+        "{" + TENANT + "}",
+        TENANT.replace("-", ""),
+        "urn:uuid:" + TENANT,
+        "t1",
+        "",
+    ],
+)
+def test_ca6_tenant_outside_the_canonical_uuid_format_is_rejected(tenant_id):
+    with pytest.raises(ValidationError):
+        event(tenant_id=tenant_id)
+
+
+def test_ca6_canonical_tenant_is_accepted_and_kept_as_text():
+    assert event(tenant_id=OTHER_TENANT).tenant_id == OTHER_TENANT

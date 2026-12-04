@@ -5,7 +5,6 @@ Código real dos dois lados: `ingest_weather.ingest` com o repositório real pub
 Alerta falso: gravado no meio da coleta com um nível que nem a coleta anterior completa nem a nova completa dão.
 """
 
-import json
 import uuid
 from datetime import timedelta
 
@@ -67,10 +66,10 @@ def _collection(conn, tenant, good_from, fetched_at):
     readings = client.parse_forecast(response, tenant, "f1", fetched_at)
     publisher = _Publisher()
     ingest_weather.ingest(readings, OpenMeteoEventRepository(conn), publisher)
-    published = sum(len(m["event_ids"]) for m in publisher.messages)
+    published = sum(len(m.event_ids) for m in publisher.messages)
     if published != HORIZON:  # erro de montagem, não pode contar como falha do teste
         raise RuntimeError(f"coleta publicou {published} de {HORIZON} horas")
-    return [json.dumps(m) for m in publisher.messages]
+    return [m.model_dump_json() for m in publisher.messages]
 
 
 def _schedule(conn, tenant):
@@ -87,7 +86,7 @@ def _schedule(conn, tenant):
     ingest_field_event.ingest(
         FieldEvent.model_validate(body), body, FieldEventRepository(conn), publisher
     )
-    return [json.dumps(m) for m in publisher.messages]
+    return [m.model_dump_json() for m in publisher.messages]
 
 
 def _process(conn, bodies):

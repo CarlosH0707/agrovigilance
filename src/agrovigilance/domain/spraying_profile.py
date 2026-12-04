@@ -4,9 +4,13 @@ Só dados e a resolução do perfil: a avaliação fica em `spraying_window.py`.
 Cada limite guarda o motivo e a fonte, porque a explicação do alerta sai daqui.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from typing import Any
+
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import CATALOG, ProductClass
 
 
 @dataclass(frozen=True)
@@ -16,8 +20,8 @@ class ApplicationContext:
     crop: str
     region: str | None = None  # ex.: UF, "ES"
     producer: str | None = None  # tenant_id: o que o próprio produtor decidiu tolerar
-    equipment: str | None = None  # "trator", "drone", "costal"
-    product_class: str | None = None  # ex.: "biologico", "herbicida"
+    equipment: Equipment | None = None
+    product_class: ProductClass | None = None
     brand: str | None = None
     product: str | None = None  # ex.: "opera", "priori_xtra"
 
@@ -30,6 +34,14 @@ PRECEDENCE = {
     "product_class": 3,
     "brand": 4,
     "product": 5,
+}
+
+
+# Campos de lista fechada: o valor do ajuste precisa estar na lista, senão nunca casaria.
+ALLOWED_VALUES: Mapping[str, frozenset[str]] = {
+    "equipment": frozenset(e.value for e in Equipment),
+    "product_class": frozenset(c.value for c in ProductClass),
+    "product": frozenset(CATALOG),
 }
 
 
@@ -96,6 +108,10 @@ class ProfileAdjustment:
         # Chave com erro de digitação nunca casaria e o ajuste sumiria em silêncio.
         if not self.match or set(self.match) - set(PRECEDENCE):
             raise ValueError(f"match inválido: {self.match}")
+        for key, allowed in ALLOWED_VALUES.items():
+            value = self.match.get(key)
+            if key in self.match and not (isinstance(value, str) and value in allowed):
+                raise ValueError(f"{key} fora da lista: {value!r}")
         profile_fields = {f.name for f in fields(SprayingProfile)}
         if set(self.changes) - profile_fields:
             raise ValueError(f"changes inválido: {set(self.changes) - profile_fields}")

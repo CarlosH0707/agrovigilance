@@ -20,6 +20,7 @@ from agrovigilance.application.process_event import (
     process_field_operation,
     process_weather,
 )
+from agrovigilance.domain.event_message import Source
 from agrovigilance.infrastructure.database.connection import conninfo_from_env
 from agrovigilance.infrastructure.database.core.alerts.repository import AlertRepository
 from agrovigilance.infrastructure.database.core.field_operations.repository import (
@@ -42,7 +43,7 @@ from agrovigilance.infrastructure.queues.events.publisher import QUEUE_NAME
 log = logging.getLogger(__name__)
 
 
-def handlers_for(conn: psycopg.Connection) -> dict[str, Handler]:
+def handlers_for(conn: psycopg.Connection) -> dict[Source, Handler]:
     snapshot = FieldSnapshotRepository(conn)
     fields = FieldRepository(conn)
     check_alert = partial(
@@ -53,14 +54,14 @@ def handlers_for(conn: psycopg.Connection) -> dict[str, Handler]:
         now=lambda: datetime.now(UTC),
     )
     return {
-        "open_meteo_events": partial(
+        Source.OPEN_METEO_EVENTS: partial(
             process_weather,
             raw=OpenMeteoEventRepository(conn),
             core=WeatherForecastRepository(conn),
             snapshot=snapshot,
             check_alert=check_alert,
         ),
-        "field_events": partial(
+        Source.FIELD_EVENTS: partial(
             process_field_operation,
             raw=FieldEventRepository(conn),
             core=FieldOperationRepository(conn),
@@ -72,7 +73,7 @@ def handlers_for(conn: psycopg.Connection) -> dict[str, Handler]:
 
 
 def process_messages(
-    messages: list[ReceivedMessage], handlers: Mapping[str, Handler], consumer
+    messages: list[ReceivedMessage], handlers: Mapping[Source, Handler], consumer
 ) -> int:
     """Apaga só o que deu certo; o resto volta à fila e, na 3ª falha, vai para a DLQ."""
     done = 0

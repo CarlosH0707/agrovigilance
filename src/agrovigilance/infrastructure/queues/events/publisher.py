@@ -1,7 +1,6 @@
 """Publica na fila agrovigilance-events (ADR-0003)."""
 
-import json
-from typing import Any
+from agrovigilance.domain.event_message import EventMessage
 
 QUEUE_NAME = "agrovigilance-events"
 DLQ_NAME = f"{QUEUE_NAME}-dlq"
@@ -12,5 +11,5 @@ class EventsPublisher:
         self.sqs = sqs
         self.queue_url = queue_url
 
-    def publish(self, message: dict[str, Any]) -> None:
-        self.sqs.send_message(QueueUrl=self.queue_url, MessageBody=json.dumps(message))
+    def publish(self, message: EventMessage) -> None:
+        self.sqs.send_message(QueueUrl=self.queue_url, MessageBody=message.model_dump_json())

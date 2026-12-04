@@ -8,6 +8,7 @@ import psycopg
 import pytest
 
 from agrovigilance.application import ingest_field_event, ingest_weather
+from agrovigilance.domain.event_message import FieldEventMessage
 from agrovigilance.domain.field_event import FieldEvent
 from agrovigilance.domain.weather_reading import WeatherReading
 from agrovigilance.entrypoints.worker import process_once
@@ -88,7 +89,7 @@ def test_worker_fills_core_and_marks_raw(db, sqs, queue_url, tenant):
             publisher,
         )
     # A SQS Standard pode entregar duas vezes: simula a reentrega do agendamento.
-    publisher.publish({"source": "field_events", "event_id": str(scheduled_id)})
+    publisher.publish(FieldEventMessage(event_id=scheduled_id, tenant_id=tenant, field_id="f1"))
 
     consumer = EventsConsumer(sqs, queue_url, wait_seconds=1)
     done = 0

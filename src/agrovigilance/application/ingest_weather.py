@@ -6,6 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 from agrovigilance.application.ingest_field_event import Publisher
+from agrovigilance.domain.event_message import WeatherMessage
 from agrovigilance.domain.field import Field
 from agrovigilance.domain.weather_reading import WeatherReading, idempotency_key
 
@@ -27,12 +28,11 @@ def ingest(
     if new:
         first = new[0][1]
         publisher.publish(
-            {
-                "source": "open_meteo_events",
-                "event_ids": [str(event_id) for event_id, _ in new],
-                "tenant_id": first.tenant_id,
-                "field_id": first.field_id,
-            }
+            WeatherMessage(
+                event_ids=[event_id for event_id, _ in new],
+                tenant_id=first.tenant_id,
+                field_id=first.field_id,
+            )
         )
     return [event_id for event_id, _ in new]
 

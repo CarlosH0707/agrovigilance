@@ -3,6 +3,7 @@
 from typing import Any, Protocol
 from uuid import UUID
 
+from agrovigilance.domain.event_message import EventMessage, FieldEventMessage
 from agrovigilance.domain.field_event import FieldEvent, idempotency_key
 
 
@@ -12,7 +13,7 @@ class EventStore(Protocol):
 
 
 class Publisher(Protocol):
-    def publish(self, message: dict[str, Any]) -> None: ...
+    def publish(self, message: EventMessage) -> None: ...
 
 
 def ingest(
@@ -23,11 +24,6 @@ def ingest(
     if event_id is not None:
         # Mensagem fina: o worker lê o payload do banco.
         publisher.publish(
-            {
-                "source": "field_events",
-                "event_id": str(event_id),
-                "tenant_id": event.tenant_id,
-                "field_id": event.field_id,
-            }
+            FieldEventMessage(event_id=event_id, tenant_id=event.tenant_id, field_id=event.field_id)
         )
     return event_id

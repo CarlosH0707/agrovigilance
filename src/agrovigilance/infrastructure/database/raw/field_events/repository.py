@@ -9,7 +9,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from agrovigilance.domain.field_event import FieldEvent
-from agrovigilance.domain.raw_event import RawEvent
+from agrovigilance.domain.raw_event import RawEvent, RawStatus
 from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
@@ -42,7 +42,7 @@ class FieldEventRepository:
         row = self.conn.execute(GET, {"id": event_id}).fetchone()
         return RawEvent(*row) if row else None
 
-    def set_status(self, event_id: UUID, status: str) -> None:
+    def set_status(self, event_id: UUID, status: RawStatus) -> None:
         self.conn.execute(SET_STATUS, {"id": event_id, "status": status})
 
     def list_received(self, older_than: timedelta) -> list[RawEvent]:

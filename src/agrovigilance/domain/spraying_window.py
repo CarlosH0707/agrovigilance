@@ -8,6 +8,8 @@ from datetime import datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any
 
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import ProductClass
 from agrovigilance.domain.spraying_profile import Bound, Severity, SprayingProfile
 
 HOUR = timedelta(hours=1)
@@ -56,8 +58,8 @@ class SprayingSnapshot:
     forecast: list[HourForecast]
     scheduled_for: datetime | None
     product: str | None
-    product_class: str | None
-    equipment: str | None
+    product_class: ProductClass | None
+    equipment: Equipment | None
 
 
 @dataclass(frozen=True)

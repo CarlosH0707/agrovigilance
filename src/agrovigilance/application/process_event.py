@@ -7,35 +7,17 @@ recalculado de novo (ADR-0022), o anti-spam não repete o alerta (ADR-0028) e o 
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
-from pydantic import BaseModel, Field, TypeAdapter
-
 from agrovigilance.domain import field_operation, weather_forecast
-from agrovigilance.domain.raw_event import RawEvent
-
-
-class WeatherMessage(BaseModel):
-    """Uma coleta de um talhão: as horas novas, na ordem da coleta (ADR-0034)."""
-
-    source: Literal["open_meteo_events"]
-    event_ids: Annotated[list[UUID], Field(min_length=1)]
-
-
-class FieldEventMessage(BaseModel):
-    source: Literal["field_events"]
-    event_id: UUID
-
-
-# O worker só precisa destes campos da mensagem fina; os outros são ignorados.
-EventMessage = Annotated[WeatherMessage | FieldEventMessage, Field(discriminator="source")]
-_MESSAGE: TypeAdapter[WeatherMessage | FieldEventMessage] = TypeAdapter(EventMessage)
+from agrovigilance.domain.event_message import Source, WeatherMessage, parse
+from agrovigilance.domain.raw_event import RawEvent, RawStatus
 
 
 class RawEvents(Protocol):
     def get(self, event_id: UUID) -> RawEvent | None: ...
-    def set_status(self, event_id: UUID, status: str) -> None: ...
+    def set_status(self, event_id: UUID, status: RawStatus) -> None: ...
 
 
 class CanonicalStore[T](Protocol):
@@ -59,14 +41,14 @@ class Snapshot(Protocol):
         """Recalcula o read model do talhão a partir de core; repetir dá o mesmo resultado."""
 
 
-Handler = Callable[..., str]  # clima recebe a lista de ids da coleta; apontamento, um id
+Handler = Callable[..., RawStatus]  # clima recebe a lista de ids da coleta; apontamento, um id
 # Depois do snapshot atualizado: avalia a janela e registra o alerta, se houver (ADR-0028).
 CheckAlert = Callable[[str, str], object]
 
 
-def handle(body: str, handlers: Mapping[str, Handler]) -> str:
+def handle(body: str, handlers: Mapping[Source, Handler]) -> RawStatus:
     """Valida a mensagem e chama o handler da fonte; devolve o status gravado no raw."""
-    message = _MESSAGE.validate_json(body)
+    message = parse(body)
     if isinstance(message, WeatherMessage):
         return handlers[message.source](message.event_ids)
     return handlers[message.source](message.event_id)
@@ -86,7 +68,7 @@ def process_weather(
     core: ForecastStore[weather_forecast.WeatherForecast],
     snapshot: Snapshot,
     check_alert: CheckAlert,
-) -> str:
+) -> RawStatus:
     rows = [_load(raw, event_id) for event_id in event_ids]
     # Unidade ou fuso errado levanta ValueError antes de gravar qualquer hora: coleta é tudo ou nada.
     forecasts = [
@@ -98,8 +80,8 @@ def process_weather(
         snapshot.refresh(tenant_id, field_id)
         check_alert(tenant_id, field_id)
     for event_id in event_ids:
-        raw.set_status(event_id, "processed")
-    return "processed"
+        raw.set_status(event_id, RawStatus.PROCESSED)
+    return RawStatus.PROCESSED
 
 
 def process_field_operation(
@@ -109,22 +91,22 @@ def process_field_operation(
     snapshot: Snapshot,
     fields: Fields,
     check_alert: CheckAlert,
-) -> str:
+) -> RawStatus:
     row = _load(raw, event_id)
     if not fields.exists(row.tenant_id, row.field_id):
         # Talhão que não existe não passa a existir tentando de novo (ADR-0027).
-        raw.set_status(event_id, "rejected")
-        return "rejected"
+        raw.set_status(event_id, RawStatus.REJECTED)
+        return RawStatus.REJECTED
     try:
         op = field_operation.from_raw(
             row.id, row.tenant_id, row.field_id, row.occurred_at, row.payload
         )
     except field_operation.InvalidFieldOperation:
         # Dado inválido não melhora tentando de novo: marca e segue, sem DLQ.
-        raw.set_status(event_id, "rejected")
-        return "rejected"
+        raw.set_status(event_id, RawStatus.REJECTED)
+        return RawStatus.REJECTED
     core.insert(op)
     snapshot.refresh(row.tenant_id, row.field_id)
     check_alert(row.tenant_id, row.field_id)
-    raw.set_status(event_id, "processed")
-    return "processed"
+    raw.set_status(event_id, RawStatus.PROCESSED)
+    return RawStatus.PROCESSED

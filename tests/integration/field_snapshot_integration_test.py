@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 import pytest
 
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import ProductClass
 from agrovigilance.infrastructure.database.read.field_snapshot.repository import (
     FieldSnapshotRepository,
 )
@@ -133,3 +135,31 @@ def test_open_schedule_carries_its_product_and_equipment(conn):
 
     add_operation(conn, "pulverizacao_concluida", NOW)
     assert scheduled() == (None, None, None)
+
+
+def test_ca2_snapshot_get_gives_equipment_and_product_class_as_enums(conn):
+    conn.execute(
+        "INSERT INTO core.field_operations (raw_event_id, tenant_id, field_id, type,"
+        " occurred_at, scheduled_for, product, product_class, equipment)"
+        " VALUES (%s, 't1', 'f1', 'pulverizacao_agendada', %s, %s, 'Clopam', 'fungicida', 'drone')",
+        (raw_id(conn, "field_events"), NOW, NEXT_HOUR),
+    )
+    repo = FieldSnapshotRepository(conn)
+    repo.refresh("t1", "f1")
+
+    snapshot = repo.get("t1", "f1")
+
+    assert snapshot is not None
+    assert snapshot.equipment is Equipment.DRONE
+    assert snapshot.product_class is ProductClass.FUNGICIDE
+    assert snapshot.product == "Clopam"  # produto fora do catálogo continua aceito
+
+
+def test_ca2_snapshot_get_without_schedule_has_no_equipment_nor_class(conn):
+    repo = FieldSnapshotRepository(conn)
+    repo.refresh("t1", "f1")
+
+    snapshot = repo.get("t1", "f1")
+
+    assert snapshot is not None
+    assert (snapshot.equipment, snapshot.product_class) == (None, None)
