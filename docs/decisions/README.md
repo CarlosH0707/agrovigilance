@@ -38,6 +38,9 @@ Status possíveis: `proposta` · `aceita` · `substituída por ADR-NNNN` · `des
 | [0030](0030-testes-de-contrato.md) | Testes de contrato em `tests/contracts/` | aceita |
 | [0031](0031-validacao-open-meteo-na-coleta.md) | Validação da Open-Meteo na coleta com a regra do worker | aceita |
 | [0032](0032-chave-de-idempotencia-do-webhook-por-produtor.md) | Chave de idempotência do webhook por produtor | aceita |
+| [0033](0033-cli-do-projeto-e-varredura-de-eventos-presos.md) | CLI do projeto (`scripts/agv.py`) e varredura de eventos presos | aceita |
+| [0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md) | Coleta da Open-Meteo como unidade de trabalho na fila | aceita |
+| [0035](0035-pyright-como-quarto-gate.md) | Pyright como quarto gate de estrutura | aceita |
 
 ## Template
 

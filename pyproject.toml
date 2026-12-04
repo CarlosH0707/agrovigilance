@@ -33,6 +33,7 @@ markers = ["integration: precisa de Docker (testcontainers); rode com -m integra
 dev = [
     "httpx>=0.28.1",
     "import-linter>=2.17",
+    "pyright[nodejs]>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "testcontainers[postgres]>=4.15.0",
@@ -71,3 +72,10 @@ name = "domain e application sem IO (ADR-0017)"
 type = "forbidden"
 source_modules = ["agrovigilance.domain", "agrovigilance.application"]
 forbidden_modules = ["psycopg", "boto3", "botocore", "fastapi", "uvicorn", "httpx", "urllib", "os", "socket"]
+
+# Quarto gate de estrutura (ADR-0035): só código de produção; testes ficam fora.
+[tool.pyright]
+include = ["src", "scripts"]
+exclude = ["**/*_test.py", "tests", "**/__pycache__"]
+typeCheckingMode = "standard"
+pythonVersion = "3.14"

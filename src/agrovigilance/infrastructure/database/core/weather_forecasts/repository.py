@@ -7,9 +7,10 @@ from pathlib import Path
 import psycopg
 
 from agrovigilance.domain.weather_forecast import WeatherForecast
+from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
-INSERT = (QUERIES / "insert.sql").read_text(encoding="utf-8")
+INSERT = read_query(QUERIES / "insert.sql")
 
 
 class WeatherForecastRepository:

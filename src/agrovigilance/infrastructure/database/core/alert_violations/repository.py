@@ -6,9 +6,10 @@ from uuid import UUID
 import psycopg
 
 from agrovigilance.domain.spraying_window import Violation
+from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
-INSERT = (QUERIES / "insert.sql").read_text(encoding="utf-8")
+INSERT = read_query(QUERIES / "insert.sql")
 
 
 class AlertViolationRepository:

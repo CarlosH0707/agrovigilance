@@ -27,7 +27,7 @@ def find_received(
 
 def republish(found: list[tuple[str, RawEvent]], publisher: Publisher) -> dict[str, int]:
     """Mesma mensagem fina da ingestão; o worker é idempotente, então duplicata é inofensiva."""
-    counts = dict.fromkeys(SOURCES, 0)
+    counts: dict[str, int] = dict.fromkeys(SOURCES, 0)
     weather: dict[tuple[str, str], list[RawEvent]] = {}
     for source, event in found:
         counts[source] += 1

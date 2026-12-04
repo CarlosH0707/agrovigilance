@@ -11,11 +11,12 @@ from agrovigilance.domain.spraying_window import Assessment, Level
 from agrovigilance.infrastructure.database.core.alert_violations.repository import (
     AlertViolationRepository,
 )
+from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
-LOCK_FIELD = (QUERIES / "lock_field.sql").read_text(encoding="utf-8")
-LAST = (QUERIES / "last.sql").read_text(encoding="utf-8")
-INSERT = (QUERIES / "insert.sql").read_text(encoding="utf-8")
+LOCK_FIELD = read_query(QUERIES / "lock_field.sql")
+LAST = read_query(QUERIES / "last.sql")
+INSERT = read_query(QUERIES / "insert.sql")
 
 
 class AlertRepository:
@@ -42,7 +43,7 @@ class AlertRepository:
             last = None if row is None else LastAlert(Level(row[0]), row[1])
             if not decide(last):
                 return False
-            [alert_id] = self.conn.execute(
+            [(alert_id,)] = self.conn.execute(
                 INSERT,
                 {
                     **key,
@@ -51,6 +52,6 @@ class AlertRepository:
                     "suggested_start": assessment.suggested_start,
                     "created_at": now,
                 },
-            ).fetchone()
+            ).fetchall()
             self.violations.insert_all(alert_id, assessment.violations)
         return True

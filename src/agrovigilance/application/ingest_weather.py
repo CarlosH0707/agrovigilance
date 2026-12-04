@@ -40,6 +40,7 @@ def ingest(
 class ForecastSource(Protocol):
     def __call__(self, field: Field, fetched_at: datetime) -> list[WeatherReading]:
         """Busca a previsão do talhão e quebra em uma leitura por hora."""
+        ...
 
 
 def collect(

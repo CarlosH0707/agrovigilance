@@ -65,7 +65,7 @@ Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutaç�
 9. [x] Provar se o recálculo do snapshot e do anti-spam a cada hora da coleta gera alerta falso; se gerar, ADR para recalcular uma vez por talhão e coleta *(prova: 1 sessão; mudança, se vier: 2 sessões)*
    - [x] Prova: **gera**. No meio da coleta o snapshot mistura horas da coleta nova e da anterior (ou só tem parte das horas, na primeira coleta), a busca de janela falha e grava `no_window`, que é piora e passa na hora; a volta para `postpone` fica presa pelo intervalo de 4 h. Repro em `tests/contracts/poller_alert_contract_test.py` (`xfail` estrito)
    - [x] ADR e correção ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)): a coleta vira uma mensagem por talhão; o worker grava a coleta inteira no core numa transação e avalia o alerta uma vez. Os `xfail` saíram
-10. [ ] Verificador de tipos (pyright) em `src` *(ADR)*
+10. [x] Verificador de tipos (pyright) em `src` e `scripts` ([ADR-0035](docs/decisions/0035-pyright-como-quarto-gate.md)): 32 erros zerados, modo `standard`, testes fora
 11. [ ] Tipos do domínio: enums nos ajustes do perfil, status do raw com CHECK, tipo único da mensagem da fila
 12. [ ] Limpeza: tirar `last_operation_type`/`last_operation_at` do snapshot e `brand` do contexto (sem uso; nota de status nos ADR-0022 e ADR-0024), juntar o SELECT duplicado dos talhões, pôr o `ARCHITECTURE.md` em dia
 
