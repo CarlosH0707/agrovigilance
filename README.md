@@ -42,6 +42,10 @@ uv run --env-file .env python scripts/migrate.py  # aplica as migrations pendent
 uv run --env-file .env python scripts/create_queues.py  # cria fila + DLQ (o Floci não guarda: rode após cada up)
 uv run --env-file .env python scripts/redrive_dlq.py  # devolve a DLQ para a fila, depois de corrigir a causa
 uv run --env-file .env python scripts/agv.py raw republish [--older-than MIN] [--dry-run]  # republica eventos presos em received (ADR-0033)
+uv run --env-file .env python scripts/agv.py worker drain  # processa o que está na fila e sai ("processadas N")
+uv run --env-file .env python scripts/agv.py webhook send --tenant T --field F --scheduled-for ISO [--product P] [--product-class C] [--equipment E] [--source-event-id S] [--type pulverizacao_concluida] [--url URL]  # POST /webhooks/field
+uv run --env-file .env python scripts/agv.py snapshot show --tenant T --field F [--assess]  # agendamento e previsão do talhão; --assess avalia sem gravar alerta
+uv run --env-file .env python scripts/agv.py dlq peek  # conta e mostra até 10 mensagens da DLQ sem mexer
 uv run --env-file .env uvicorn agrovigilance.entrypoints.api:app  # API em http://localhost:8000 (/docs)
 uv run pytest                  # testes unitários (não precisam do Docker)
 uv run pytest -m integration   # testes de integração (sobem Postgres e Floci descartáveis via testcontainers)
