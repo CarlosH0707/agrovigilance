@@ -1,5 +1,6 @@
 """Repositório de raw.field_events; o SQL fica em queries/, um arquivo por query."""
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -13,6 +14,7 @@ from agrovigilance.domain.raw_event import RawEvent
 QUERIES = Path(__file__).parent / "queries"
 INSERT = (QUERIES / "insert.sql").read_text(encoding="utf-8")
 GET = (QUERIES / "get.sql").read_text(encoding="utf-8")
+LIST_RECEIVED = (QUERIES / "list_received.sql").read_text(encoding="utf-8")
 SET_STATUS = (QUERIES / "set_status.sql").read_text(encoding="utf-8")
 
 
@@ -41,3 +43,7 @@ class FieldEventRepository:
 
     def set_status(self, event_id: UUID, status: str) -> None:
         self.conn.execute(SET_STATUS, {"id": event_id, "status": status})
+
+    def list_received(self, older_than: timedelta) -> list[RawEvent]:
+        rows = self.conn.execute(LIST_RECEIVED, {"older_than": older_than}).fetchall()
+        return [RawEvent(*row) for row in rows]
