@@ -5,10 +5,11 @@ from pathlib import Path
 import psycopg
 
 from agrovigilance.domain.spraying_window import HourForecast, SprayingSnapshot
+from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
-REFRESH = (QUERIES / "refresh.sql").read_text(encoding="utf-8")
-GET = (QUERIES / "get.sql").read_text(encoding="utf-8")
+REFRESH = read_query(QUERIES / "refresh.sql")
+GET = read_query(QUERIES / "get.sql")
 
 
 class FieldSnapshotRepository:

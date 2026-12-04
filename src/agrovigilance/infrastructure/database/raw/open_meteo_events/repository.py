@@ -9,12 +9,13 @@ from psycopg.types.json import Jsonb
 
 from agrovigilance.domain.raw_event import RawEvent
 from agrovigilance.domain.weather_reading import WeatherReading
+from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
-INSERT = (QUERIES / "insert.sql").read_text(encoding="utf-8")
-GET = (QUERIES / "get.sql").read_text(encoding="utf-8")
-LIST_RECEIVED = (QUERIES / "list_received.sql").read_text(encoding="utf-8")
-SET_STATUS = (QUERIES / "set_status.sql").read_text(encoding="utf-8")
+INSERT = read_query(QUERIES / "insert.sql")
+GET = read_query(QUERIES / "get.sql")
+LIST_RECEIVED = read_query(QUERIES / "list_received.sql")
+SET_STATUS = read_query(QUERIES / "set_status.sql")
 
 
 class OpenMeteoEventRepository:

@@ -221,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
             return _show(args)
         case "dlq":
             return _peek()
+        case _:
+            raise AssertionError(f"grupo desconhecido: {args.group}")  # subparsers são required
 
 
 if __name__ == "__main__":

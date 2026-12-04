@@ -51,6 +51,7 @@ class ForecastStore[T](Protocol):
 class Fields(Protocol):
     def exists(self, tenant_id: str, field_id: str) -> bool:
         """O talhão está cadastrado para esse produtor (ADR-0026)."""
+        ...
 
 
 class Snapshot(Protocol):

@@ -38,6 +38,7 @@ class Alerts(Protocol):
         decide: Callable[[LastAlert | None], bool],
     ) -> bool:
         """Lê o último alerta do agendamento e grava o novo se `decide` aprovar, atomicamente."""
+        ...
 
 
 def evaluate(

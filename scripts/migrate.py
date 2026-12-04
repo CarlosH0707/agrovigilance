@@ -8,6 +8,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import LiteralString, cast
 
 import psycopg
 
@@ -26,7 +27,7 @@ class MigrationError(Exception):
 class Migration:
     version: str
     name: str
-    sql: str
+    sql: LiteralString
     checksum: str
 
 
@@ -42,7 +43,7 @@ def discover(directory: Path) -> list[Migration]:
                 f"versão {version} repetida: {migrations[version].name} e {path.name}"
             )
         raw = path.read_bytes()  # o checksum é o dos bytes, como o sha256sum
-        sql = raw.decode("utf-8")
+        sql = cast(LiteralString, raw.decode("utf-8"))  # arquivo do repo, não entrada externa
         checksum = hashlib.sha256(raw).hexdigest()
         migrations[version] = Migration(version, path.name, sql, checksum)
     return [migrations[v] for v in sorted(migrations)]

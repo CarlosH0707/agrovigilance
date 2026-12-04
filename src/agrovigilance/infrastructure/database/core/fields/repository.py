@@ -1,19 +1,20 @@
 """Repositório de core.fields; o SQL fica em queries/, um arquivo por query."""
 
-from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
-from psycopg.rows import class_row
+from psycopg.rows import kwargs_row
 
 from agrovigilance.domain.field import Field
+from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
-LIST_ALL = (QUERIES / "list_all.sql").read_text(encoding="utf-8")
-EXISTS = (QUERIES / "exists.sql").read_text(encoding="utf-8")
-GET = (QUERIES / "get.sql").read_text(encoding="utf-8")
+LIST_ALL = read_query(QUERIES / "list_all.sql")
+EXISTS = read_query(QUERIES / "exists.sql")
+GET = read_query(QUERIES / "get.sql")
 
 
 class FieldRepository:
@@ -21,24 +22,25 @@ class FieldRepository:
         self.conn = conn
 
     def list_all(self) -> list[Field]:
-        with self.conn.cursor(row_factory=class_row(Field)) as cur:
+        with self.conn.cursor(row_factory=kwargs_row(_field)) as cur:
             rows = cur.execute(LIST_ALL).fetchall()
-        return [_with_zone(row) for row in rows]
+        return rows
 
     def get(self, tenant_id: str, field_id: str) -> Field | None:
         producer_id = _producer_id(tenant_id)
         if producer_id is None:
             return None
-        with self.conn.cursor(row_factory=class_row(Field)) as cur:
+        with self.conn.cursor(row_factory=kwargs_row(_field)) as cur:
             row = cur.execute(GET, {"producer_id": producer_id, "field_id": field_id}).fetchone()
-        return None if row is None else _with_zone(row)
+        return row
 
     def exists(self, tenant_id: str, field_id: str) -> bool:
         producer_id = _producer_id(tenant_id)
         if producer_id is None:
             return False
         params = {"producer_id": producer_id, "field_id": field_id}
-        return self.conn.execute(EXISTS, params).fetchone()[0]
+        [(found,)] = self.conn.execute(EXISTS, params).fetchall()
+        return found
 
 
 def _producer_id(tenant_id: str) -> UUID | None:
@@ -48,6 +50,6 @@ def _producer_id(tenant_id: str) -> UUID | None:
         return None
 
 
-def _with_zone(row: Field) -> Field:
+def _field(**columns: Any) -> Field:
     # O banco devolve o nome do fuso; o domínio trabalha com ZoneInfo.
-    return replace(row, timezone=ZoneInfo(row.timezone))
+    return Field(**{**columns, "timezone": ZoneInfo(columns["timezone"])})

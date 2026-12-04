@@ -1,6 +1,7 @@
 # 0029. Gates automáticos de estrutura
 
 - **Status:** aceita
+- **Nota (ADR-0035):** o pyright, deixado para depois aqui, virou o quarto gate (`uv run pyright`). Ver [ADR-0035](0035-pyright-como-quarto-gate.md).
 - **Data:** 2026-11-29
 
 ## Contexto
@@ -19,7 +20,7 @@ Três gates de comando, rodados antes de dizer que algo está pronto (`uv run ru
 - **Limite do manifesto:** a linha da migration nova entra junto na branch, então o teste não distingue "migration nova" de "migration editada com a linha trocada". Alterar uma linha existente do manifesto é sinal vermelho na revisão.
 - O manifesto é um passo manual a cada migration (o teste falha e diz o comando).
 - O import-linter só vê `import`: `open()` ou `Path.read_text()` em `domain`/`application` passam, e a revisão continua responsável por isso.
-- Não checa buraco na numeração nem a imutabilidade do `raw`; pyright e CI ficam para depois.
+- Não checa buraco na numeração nem a imutabilidade do `raw`; CI fica para depois (pyright entrou pelo ADR-0035).
 
 ## Alternativas consideradas
 - **Comparar com `git show main:migrations/<f>` no teste:** dispensa o manifesto, mas depende de git e de uma `main` local em dia, e na própria `main` vira tautologia.
