@@ -61,7 +61,7 @@ Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutaç�
 5. [x] Validar a resposta da Open-Meteo na coleta: o poller não grava o que o worker rejeita *(ADR; revisa ADR-0018/0019)*
 6. [x] Tenant na chave de idempotência do webhook *(ADR; revisa o ADR-0002 e a frase do ADR-0018 sobre o hash do webhook)*
 7. [x] Republicar evento preso em `received` (a varredura que o ADR-0004 prometeu) via o primeiro comando do CLI do projeto `scripts/agv.py` *(ADR do CLI)*
-8. [ ] CLI do projeto, demais comandos (worker uma vez, enviar webhook, ver snapshot, espiar a DLQ) e feature map do QA
+8. [x] CLI do projeto, demais comandos (worker uma vez, enviar webhook, ver snapshot, espiar a DLQ) e feature map do QA
 9. [ ] Provar se o recálculo do snapshot e do anti-spam a cada hora da coleta gera alerta falso; se gerar, ADR para recalcular uma vez por talhão e coleta *(prova: 1 sessão; mudança, se vier: 2 sessões)*
 10. [ ] Verificador de tipos (pyright) em `src` *(ADR)*
 11. [ ] Tipos do domínio: enums nos ajustes do perfil, status do raw com CHECK, tipo único da mensagem da fila
