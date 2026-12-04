@@ -57,11 +57,11 @@ entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), wor
 1. A fonte chega (poll ou webhook) e calculamos a `idempotency_key`.
 2. `INSERT INTO raw.<fonte>_events ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING id` (no `raw.field_events`, `ON CONFLICT (tenant_id, idempotency_key)`: a chave é única por produtor, [ADR-0032](docs/decisions/0032-chave-de-idempotencia-do-webhook-por-produtor.md)).
 3. Sem `id` de volta → duplicata: responde OK e **não** publica nada.
-4. Com `id` → depois do commit, publica uma mensagem fina na fila (`source` + `event_id` + metadados, sem o payload).
+4. Com `id` → depois do commit, publica uma mensagem fina na fila (`source` + `event_id` + metadados, sem o payload). No clima, uma mensagem por talhão e coleta, com `event_ids` ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)).
 
 `POST /webhooks/field` ([ADR-0016](docs/decisions/0016-fastapi-para-a-api-http.md)) exige `tenant_id`, `field_id`, `type` (texto livre na Fase 1) e `occurred_at` com fuso; `source_event_id` é opcional e campos extras são guardados no payload. Responde **202** (novo, com `event_id`), **200** (`duplicate`) ou **422** (inválido).
 
-O poller da Open-Meteo ([ADR-0018](docs/decisions/0018-ingestao-open-meteo-por-hora.md)) busca 7 dias de previsão horária ([ADR-0025](docs/decisions/0025-previsao-de-7-dias.md)) de cada talhão cadastrado em `core.fields` ([ADR-0026](docs/decisions/0026-cadastro-de-produtores-e-talhoes.md)) e grava uma linha por hora prevista; a falha de um talhão não para os outros: `uv run --env-file .env python -m agrovigilance.entrypoints.poller`.
+O poller da Open-Meteo ([ADR-0018](docs/decisions/0018-ingestao-open-meteo-por-hora.md)) busca 7 dias de previsão horária ([ADR-0025](docs/decisions/0025-previsao-de-7-dias.md)) de cada talhão cadastrado em `core.fields` ([ADR-0026](docs/decisions/0026-cadastro-de-produtores-e-talhoes.md)) e grava uma linha por hora prevista no raw e publica **uma** mensagem por talhão e coleta, depois de gravar todas as horas ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)); a falha de um talhão não para os outros: `uv run --env-file .env python -m agrovigilance.entrypoints.poller`.
 
 Por que assim: [ADR-0002](docs/decisions/0002-idempotencia-na-ingestao.md), [ADR-0003](docs/decisions/0003-sqs-standard-com-dlq.md), [ADR-0004](docs/decisions/0004-publicar-apos-commit-sem-outbox.md), [ADR-0010](docs/decisions/0010-schemas-do-banco.md).
 
@@ -77,14 +77,14 @@ Por que assim: [ADR-0002](docs/decisions/0002-idempotencia-na-ingestao.md), [ADR
 O worker ([ADR-0021](docs/decisions/0021-worker-em-loop-com-long-polling.md)) roda em loop: `uv run --env-file .env python -m agrovigilance.entrypoints.worker`.
 
 1. Long polling na fila (até 10 mensagens, espera de até 20 s).
-2. Valida a mensagem (`source` + `event_id`) e lê a linha do raw. Apontamento de talhão não cadastrado em `core.fields` vira `rejected` ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)).
+2. Valida a mensagem (`source` + `event_id`, ou `event_ids` no clima) e lê as linhas do raw. Mensagem de clima é uma coleta inteira: as horas entram no core numa transação (tudo ou nada) e o snapshot e o alerta rodam uma vez por talhão ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)). Apontamento de talhão não cadastrado em `core.fields` vira `rejected` ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)).
 3. Converte para o formato canônico e grava em `core` com `ON CONFLICT (raw_event_id) DO NOTHING`.
 4. Recalcula a linha do talhão em `read.field_snapshot` a partir de `core` ([ADR-0022](docs/decisions/0022-field-snapshot-recalculado-por-talhao.md)).
    Em seguida avalia a pulverização agendada (perfil da cultura + ajustes de região, produtor, produto e equipamento) e passa o resultado pelo anti-spam: o primeiro alerta só na véspera (≤ 24 h), depois só quando o nível muda, com 4 h de intervalo mínimo, exceto se piorar. O alerta é gravado em `core.alerts` com os motivos em `core.alert_violations`; o envio é do canal ([ADR-0028](docs/decisions/0028-anti-spam-de-alertas.md)).
 5. Marca o raw como `processed` (ou `rejected`, se o apontamento for inválido) e **só então** apaga a mensagem.
 6. Erro inesperado: não apaga. A mensagem volta após o visibility timeout e, no 3º recebimento, vai para a DLQ. Se o erro for de infraestrutura (banco fora), o worker registra, espera 5 s e segue.
 7. Corrigida a causa, `uv run --env-file .env python scripts/redrive_dlq.py` devolve as mensagens da DLQ para a fila de origem ([ADR-0023](docs/decisions/0023-redrive-nativo-da-dlq.md)); antes, `agv.py dlq peek` mostra a contagem e uma amostra sem mexer na DLQ.
-8. Evento gravado no raw cuja publicação falhou fica `received`: depois do redrive, `uv run --env-file .env python scripts/agv.py raw republish --dry-run` lista e sem `--dry-run` republica os mais velhos que 15 min ([ADR-0033](docs/decisions/0033-cli-do-projeto-e-varredura-de-eventos-presos.md)).
+8. Evento gravado no raw cuja publicação falhou fica `received`: depois do redrive, `uv run --env-file .env python scripts/agv.py raw republish --dry-run` lista e sem `--dry-run` republica os mais velhos que 15 min; o clima sai agrupado por talhão em `event_ids`, lotes de até 1000 ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md), [ADR-0033](docs/decisions/0033-cli-do-projeto-e-varredura-de-eventos-presos.md)).
 
 ## Modelo de dados
 
@@ -134,7 +134,7 @@ Sem API: as linhas entram à mão, com SQL fora do git. O `tenant_id` das outras
 
 ### `read.field_snapshot` (Fase 2)
 
-Uma linha por `(tenant_id, field_id)` com o último estado consolidado ([ADR-0022](docs/decisions/0022-field-snapshot-recalculado-por-talhao.md)). A cada mensagem processada, o worker recalcula a linha do talhão inteira a partir de `core` (`INSERT ... SELECT ... ON CONFLICT DO UPDATE`), então ordem de chegada e reentrega não mudam o resultado.
+Uma linha por `(tenant_id, field_id)` com o último estado consolidado ([ADR-0022](docs/decisions/0022-field-snapshot-recalculado-por-talhao.md)). A cada mensagem processada (no clima, a cada coleta), o worker recalcula a linha do talhão inteira a partir de `core` (`INSERT ... SELECT ... ON CONFLICT DO UPDATE`), então ordem de chegada e reentrega não mudam o resultado.
 
 | Coluna | Tipo | Notas |
 |---|---|---|

@@ -53,6 +53,10 @@ class FakeCore:
     def insert(self, item):
         self.items.setdefault(item.raw_event_id, item)  # como o ON CONFLICT DO NOTHING
 
+    def insert_all(self, items):
+        for item in list(items):
+            self.insert(item)
+
 
 class FakeSnapshot:
     def __init__(self):
@@ -85,7 +89,7 @@ def test_weather_goes_to_core_and_raw_is_processed():
     raw, core, snapshot = FakeRaw(WEATHER_PAYLOAD), FakeCore(), FakeSnapshot()
     event_id = only_id(raw)
 
-    assert process_weather(event_id, raw, core, snapshot, snapshot.check_alert) == "processed"
+    assert process_weather([event_id], raw, core, snapshot, snapshot.check_alert) == "processed"
     assert core.items[event_id].wind_speed_kmh == 7.2
     assert core.items[event_id].fetched_at == NOW  # o ingested_at do raw
     assert snapshot.refreshed == snapshot.checked == [("t1", "f1")]
@@ -123,14 +127,16 @@ def test_bad_weather_unit_raises_so_the_message_goes_back():
     raw, core, snapshot = FakeRaw(payload), FakeCore(), FakeSnapshot()
 
     with pytest.raises(ValueError, match="unidade"):
-        process_weather(only_id(raw), raw, core, snapshot, snapshot.check_alert)
+        process_weather([only_id(raw)], raw, core, snapshot, snapshot.check_alert)
     assert snapshot.refreshed == []
     assert raw.status == {}
 
 
 def test_missing_raw_row_raises():
     with pytest.raises(LookupError):
-        process_weather(uuid4(), FakeRaw(), FakeCore(), FakeSnapshot(), FakeSnapshot().check_alert)
+        process_weather(
+            [uuid4()], FakeRaw(), FakeCore(), FakeSnapshot(), FakeSnapshot().check_alert
+        )
 
 
 def test_handle_routes_by_source():
@@ -143,17 +149,51 @@ def test_handle_routes_by_source():
     assert seen == [event_id]
 
 
+def test_ca3_handle_gives_the_weather_handler_all_ids_in_order():
+    ids = [uuid4() for _ in range(4)]
+    seen = []
+    handlers = {"open_meteo_events": lambda i: seen.append(list(i)) or "processed"}
+    body = json.dumps(
+        {
+            "source": "open_meteo_events",
+            "event_ids": [str(i) for i in ids],
+            "tenant_id": "t1",
+            "field_id": "f1",
+        }
+    )
+
+    assert handle(body, handlers) == "processed"
+    assert seen == [ids]
+
+
 @pytest.mark.parametrize(
     "body",
     [
         "não é json",
         json.dumps({"source": "outra_fonte", "event_id": str(uuid4())}),
         json.dumps({"source": "field_events", "event_id": "123"}),
+        # CA7: formato antigo de clima (um id por hora) é inválido, vai para a DLQ.
+        json.dumps({"source": "open_meteo_events", "event_id": str(uuid4())}),
+        json.dumps({"source": "open_meteo_events", "event_ids": []}),
+        json.dumps({"source": "open_meteo_events", "event_ids": ["123"]}),
+        # CA8: apontamento continua com `event_id` único.
+        json.dumps({"source": "field_events", "event_ids": [str(uuid4())]}),
     ],
 )
 def test_handle_refuses_malformed_message(body):
+    handlers = {"field_events": lambda i: "processed", "open_meteo_events": lambda i: "processed"}
     with pytest.raises(ValidationError):
-        handle(body, {"field_events": lambda i: "processed"})
+        handle(body, handlers)
+
+
+def test_ca7_old_weather_message_never_reaches_the_handler():
+    called = []
+    handlers = {"open_meteo_events": lambda i: called.append(i) or "processed"}
+    body = json.dumps({"source": "open_meteo_events", "event_id": str(uuid4()), "tenant_id": "t1"})
+
+    with pytest.raises(ValidationError):
+        handle(body, handlers)
+    assert called == []
 
 
 def test_operation_for_an_unregistered_field_is_rejected():
@@ -168,3 +208,110 @@ def test_operation_for_an_unregistered_field_is_rejected():
     assert raw.status[event_id] == "rejected"
     assert core.items == {}
     assert snapshot.refreshed == []
+
+
+class Spy:
+    """Registra a ordem das chamadas de core/snapshot/alerta/raw, para provar tudo-ou-nada e ordem."""
+
+    def __init__(self):
+        self.log = []
+
+    def insert_all(self, items):
+        self.log.append(("insert_all", [i.raw_event_id for i in items]))
+
+    def refresh(self, tenant_id, field_id):
+        self.log.append(("refresh", tenant_id, field_id))
+
+    def check_alert(self, tenant_id, field_id):
+        self.log.append(("check", tenant_id, field_id))
+
+    def set_status(self, event_id, status):
+        self.log.append(("status", event_id, status))
+
+
+class SpyRaw(FakeRaw):
+    def __init__(self, spy, *payloads):
+        super().__init__(*payloads)
+        self.spy = spy
+
+    def add(self, tenant, field, payload=WEATHER_PAYLOAD):
+        row = RawEvent(uuid4(), tenant, field, NOW, NOW, payload)
+        self.rows[row.id] = row
+        return row.id
+
+    def set_status(self, event_id, status):
+        self.spy.set_status(event_id, status)
+
+
+def hour_payload(hour):
+    return {
+        **WEATHER_PAYLOAD,
+        "hourly": {**WEATHER_PAYLOAD["hourly"], "time": f"2026-11-26T{hour:02d}:00"},
+    }
+
+
+def collection(n=5):
+    spy = Spy()
+    raw = SpyRaw(spy, *[hour_payload(h) for h in range(n)])
+    return spy, raw, list(raw.rows)
+
+
+def test_ca3_collection_is_stored_whole_then_snapshot_and_alert_once_then_raw_processed():
+    spy, raw, ids = collection(5)
+
+    assert process_weather(ids, raw, spy, spy, spy.check_alert) == "processed"
+
+    assert spy.log == [
+        ("insert_all", ids),  # as 5 horas, na ordem da mensagem, numa só chamada
+        ("refresh", "t1", "f1"),
+        ("check", "t1", "f1"),
+        *[("status", i, "processed") for i in ids],
+    ]
+
+
+def test_ca3_each_distinct_field_is_refreshed_and_checked_once_after_the_insert():
+    spy, raw, _ = collection(0)
+    ids = [raw.add("t1", "f1"), raw.add("t1", "f2"), raw.add("t2", "f1"), raw.add("t1", "f1")]
+
+    process_weather(ids, raw, spy, spy, spy.check_alert)
+
+    assert spy.log[0] == ("insert_all", ids)
+    refreshed = [e[1:] for e in spy.log if e[0] == "refresh"]
+    checked = [e[1:] for e in spy.log if e[0] == "check"]
+    assert sorted(refreshed) == sorted(checked) == [("t1", "f1"), ("t1", "f2"), ("t2", "f1")]
+    for pair in refreshed:  # o alerta de um talhão só roda depois do snapshot dele
+        assert spy.log.index(("refresh", *pair)) < spy.log.index(("check", *pair))
+    assert [e for e in spy.log if e[0] == "status"] == [("status", i, "processed") for i in ids]
+    first_status = next(n for n, e in enumerate(spy.log) if e[0] == "status")
+    assert all(e[0] in ("refresh", "check") for e in spy.log[1:first_status])
+
+
+def test_ca4_missing_id_changes_nothing():
+    spy, raw, ids = collection(3)
+
+    with pytest.raises(LookupError):
+        process_weather([*ids[:2], uuid4(), ids[2]], raw, spy, spy, spy.check_alert)
+
+    assert spy.log == []
+
+
+def test_ca4_invalid_hour_changes_nothing_even_if_it_comes_last():
+    spy, raw, ids = collection(3)
+    bad = raw.add("t1", "f1", {**WEATHER_PAYLOAD, "hourly_units": {}})
+
+    with pytest.raises(ValueError, match="unidade"):
+        process_weather([*ids, bad], raw, spy, spy, spy.check_alert)
+
+    assert spy.log == []
+
+
+def test_ca5_same_collection_twice_ends_in_the_same_core_and_processed_raw():
+    raw, core, snapshot = FakeRaw(*[hour_payload(h) for h in range(4)]), FakeCore(), FakeSnapshot()
+    ids = list(raw.rows)
+
+    process_weather(ids, raw, core, snapshot, snapshot.check_alert)
+    first = dict(core.items)
+    process_weather(ids, raw, core, snapshot, snapshot.check_alert)
+
+    assert core.items == first and list(core.items) == ids
+    assert raw.status == dict.fromkeys(ids, "processed")

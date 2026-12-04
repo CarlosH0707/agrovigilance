@@ -1,6 +1,6 @@
 # 0021. Worker em loop com long polling
 
-- **Status:** aceita
+- **Status:** aceita (a mensagem fina de clima leva `event_ids` da coleta inteira, não um `event_id`, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md))
 - **Data:** 2026-11-25
 
 ## Contexto

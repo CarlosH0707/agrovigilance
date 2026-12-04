@@ -1,6 +1,6 @@
 # 0022. `read.field_snapshot` recalculado por talhão a partir de `core`
 
-- **Status:** aceita
+- **Status:** aceita (o refresh por mensagem de hora passou a ser um por coleta e talhão, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md))
 - **Data:** 2026-11-25
 
 ## Contexto

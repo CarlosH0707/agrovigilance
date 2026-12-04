@@ -56,7 +56,12 @@ def test_ca1_ca2_republish_sends_the_thin_message_of_the_ingestion():
 
     assert publisher.messages == [
         {"source": "field_events", "event_id": str(a.id), "tenant_id": "t1", "field_id": "f1"},
-        {"source": "open_meteo_events", "event_id": str(b.id), "tenant_id": "t2", "field_id": "f2"},
+        {
+            "source": "open_meteo_events",
+            "event_ids": [str(b.id)],
+            "tenant_id": "t2",
+            "field_id": "f2",
+        },
     ]
     assert counts == {"field_events": 1, "open_meteo_events": 1}
 
@@ -69,3 +74,65 @@ def test_ca5_republish_counts_per_source_and_both_sources_always_appear():
 
     found = [("field_events", raw()), ("field_events", raw()), ("field_events", raw())]
     assert republish(found, FakePublisher()) == {"field_events": 3, "open_meteo_events": 0}
+
+
+def _weather(n, tenant="t1", field="f1"):
+    return [("open_meteo_events", raw(tenant, field)) for _ in range(n)]
+
+
+def _by_field(messages):
+    grouped = {}
+    for m in messages:
+        assert m["source"] == "open_meteo_events" and "event_id" not in m
+        grouped.setdefault((m["tenant_id"], m["field_id"]), []).extend(m["event_ids"])
+    return grouped
+
+
+def test_ca6_weather_is_grouped_by_tenant_and_field_keeping_the_given_order():
+    a1, b1, a2, c1, a3 = (
+        ("open_meteo_events", raw(t, f))
+        for t, f in [("t1", "f1"), ("t1", "f2"), ("t1", "f1"), ("t2", "f1"), ("t1", "f1")]
+    )
+    publisher = FakePublisher()
+
+    counts = republish([a1, b1, a2, c1, a3], publisher)
+
+    assert len(publisher.messages) == 3  # um por (tenant, talhão); t2/f1 não se mistura com t1/f1
+    assert _by_field(publisher.messages) == {
+        ("t1", "f1"): [str(a1[1].id), str(a2[1].id), str(a3[1].id)],
+        ("t1", "f2"): [str(b1[1].id)],
+        ("t2", "f1"): [str(c1[1].id)],
+    }
+    assert counts == {"field_events": 0, "open_meteo_events": 5}  # a contagem é por evento
+
+
+def test_ca6_weather_batches_have_at_most_1000_ids_and_lose_none():
+    found = _weather(2500)
+    publisher = FakePublisher()
+
+    counts = republish(found, publisher)
+
+    assert [len(m["event_ids"]) for m in publisher.messages] == [1000, 1000, 500]
+    assert _by_field(publisher.messages) == {("t1", "f1"): [str(e.id) for _, e in found]}
+    assert counts["open_meteo_events"] == 2500
+
+
+def test_ca6_exactly_1000_ids_is_one_message():
+    publisher = FakePublisher()
+
+    republish(_weather(1000), publisher)
+
+    assert [len(m["event_ids"]) for m in publisher.messages] == [1000]
+
+
+def test_ca6_field_events_stay_one_message_per_event():
+    found = [("field_events", raw()) for _ in range(3)]
+    publisher = FakePublisher()
+
+    counts = republish(found, publisher)
+
+    assert publisher.messages == [
+        {"source": "field_events", "event_id": str(e.id), "tenant_id": "t1", "field_id": "f1"}
+        for _, e in found
+    ]
+    assert counts == {"field_events": 3, "open_meteo_events": 0}

@@ -29,7 +29,7 @@ from tests.fixtures.open_meteo import API_UNITS
 
 pytestmark = pytest.mark.integration
 
-HORIZON = 168  # uma coleta real: 7 dias, uma mensagem por hora
+HORIZON = 168  # uma coleta real: 7 dias, uma mensagem com as 168 horas
 # NOW cai às 20h locais: 6h do dia seguinte é NOW+10h e o guardrail 6h–18h não depende da hora real.
 LOCAL_HOUR_OF_NOW = 20
 _OFFSET = (LOCAL_HOUR_OF_NOW - NOW.hour + 12) % 24 - 12
@@ -50,7 +50,7 @@ class _Publisher:
 
 
 def _collection(conn, tenant, good_from, fetched_at):
-    """Coleta real: mensagens na ordem de publicação, só com horas boas em [good_from, +8 h)."""
+    """Coleta real: a mensagem publicada, só com horas boas em [good_from, +8 h)."""
     times = [(NOW + timedelta(hours=k)).strftime("%Y-%m-%dT%H:00") for k in range(HORIZON)]
     rain = [0 if good_from <= k < good_from + GOOD_HOURS else 100 for k in range(HORIZON)]
     response = {
@@ -67,8 +67,9 @@ def _collection(conn, tenant, good_from, fetched_at):
     readings = client.parse_forecast(response, tenant, "f1", fetched_at)
     publisher = _Publisher()
     ingest_weather.ingest(readings, OpenMeteoEventRepository(conn), publisher)
-    if len(publisher.messages) != HORIZON:  # erro de montagem, não pode contar como xfail
-        raise RuntimeError(f"coleta publicou {len(publisher.messages)} de {HORIZON} horas")
+    published = sum(len(m["event_ids"]) for m in publisher.messages)
+    if published != HORIZON:  # erro de montagem, não pode contar como falha do teste
+        raise RuntimeError(f"coleta publicou {published} de {HORIZON} horas")
     return [json.dumps(m) for m in publisher.messages]
 
 
@@ -137,12 +138,7 @@ def test_ca1_new_collection_over_previous_complete_snapshots_both_postpone(conn,
     assert _evaluation(conn, tenant) == ("postpone", NOW + timedelta(hours=GOOD_FROM_SECOND))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Fase 3.5 item 9: o snapshot misturado no meio da coleta grava alerta falso (no_window)",
-)
-def test_ca2_processing_new_collection_message_by_message_records_no_false_alert(conn, tenant):
+def test_ca2_processing_new_collection_records_no_false_alert(conn, tenant):
     _first_collection_done(conn, tenant)
 
     _process(conn, _second_collection(conn, tenant))
@@ -159,12 +155,7 @@ def test_ca3_first_collection_over_registered_schedule_complete_snapshot_is_post
     assert _evaluation(conn, tenant) == ("postpone", NOW + timedelta(hours=GOOD_FROM_FIRST))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Fase 3.5 item 9: com só parte das horas gravadas a busca de janela falha e grava no_window",
-)
-def test_ca4_processing_first_collection_message_by_message_records_only_postpone(conn, tenant):
+def test_ca4_processing_first_collection_records_only_postpone(conn, tenant):
     conn.execute("UPDATE core.farms SET timezone = %s", (TIMEZONE,))
     _process(conn, _schedule(conn, tenant))
 

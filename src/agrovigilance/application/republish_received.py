@@ -8,6 +8,7 @@ from agrovigilance.application.ingest_field_event import Publisher
 from agrovigilance.domain.raw_event import RawEvent
 
 SOURCES = ("field_events", "open_meteo_events")
+BATCH = 1000  # ids por mensagem de clima, longe do limite de 256 KiB da SQS (ADR-0034)
 
 
 class ReceivedEvents(Protocol):
@@ -27,7 +28,12 @@ def find_received(
 def republish(found: list[tuple[str, RawEvent]], publisher: Publisher) -> dict[str, int]:
     """Mesma mensagem fina da ingestão; o worker é idempotente, então duplicata é inofensiva."""
     counts = dict.fromkeys(SOURCES, 0)
+    weather: dict[tuple[str, str], list[RawEvent]] = {}
     for source, event in found:
+        counts[source] += 1
+        if source == "open_meteo_events":
+            weather.setdefault((event.tenant_id, event.field_id), []).append(event)
+            continue
         publisher.publish(
             {
                 "source": source,
@@ -36,5 +42,15 @@ def republish(found: list[tuple[str, RawEvent]], publisher: Publisher) -> dict[s
                 "field_id": event.field_id,
             }
         )
-        counts[source] += 1
+    # shortcut: o lote de 1000 pode partir uma coleta só se houver mais de 5 coletas presas do talhão; o worker aceita.
+    for (tenant_id, field_id), events in weather.items():
+        for start in range(0, len(events), BATCH):
+            publisher.publish(
+                {
+                    "source": "open_meteo_events",
+                    "event_ids": [str(e.id) for e in events[start : start + BATCH]],
+                    "tenant_id": tenant_id,
+                    "field_id": field_id,
+                }
+            )
     return counts
