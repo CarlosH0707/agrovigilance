@@ -1,6 +1,6 @@
 # 0033. CLI do projeto (`scripts/agv.py`) e varredura de eventos presos
 
-- **Status:** aceita
+- **Status:** aceita. Comandos entregues: `raw republish`, `worker drain`, `webhook send`, `snapshot show [--assess]` e `dlq peek` (Fase 3.5, item 8). `webhook send` (HTTP para a API, para passar pela mesma validação) e `dlq peek` (boto3, como o `redrive_dlq.py`) não chamam caso de uso do pacote: são ferramentas sobre a API e sobre o SQS, sem regra de negócio.
 - **Data:** 2026-12-04
 - **Detalha:** [ADR-0004](0004-publicar-apos-commit-sem-outbox.md)
 

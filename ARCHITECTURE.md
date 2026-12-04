@@ -83,7 +83,7 @@ O worker ([ADR-0021](docs/decisions/0021-worker-em-loop-com-long-polling.md)) ro
    Em seguida avalia a pulverização agendada (perfil da cultura + ajustes de região, produtor, produto e equipamento) e passa o resultado pelo anti-spam: o primeiro alerta só na véspera (≤ 24 h), depois só quando o nível muda, com 4 h de intervalo mínimo, exceto se piorar. O alerta é gravado em `core.alerts` com os motivos em `core.alert_violations`; o envio é do canal ([ADR-0028](docs/decisions/0028-anti-spam-de-alertas.md)).
 5. Marca o raw como `processed` (ou `rejected`, se o apontamento for inválido) e **só então** apaga a mensagem.
 6. Erro inesperado: não apaga. A mensagem volta após o visibility timeout e, no 3º recebimento, vai para a DLQ. Se o erro for de infraestrutura (banco fora), o worker registra, espera 5 s e segue.
-7. Corrigida a causa, `uv run --env-file .env python scripts/redrive_dlq.py` devolve as mensagens da DLQ para a fila de origem ([ADR-0023](docs/decisions/0023-redrive-nativo-da-dlq.md)).
+7. Corrigida a causa, `uv run --env-file .env python scripts/redrive_dlq.py` devolve as mensagens da DLQ para a fila de origem ([ADR-0023](docs/decisions/0023-redrive-nativo-da-dlq.md)); antes, `agv.py dlq peek` mostra a contagem e uma amostra sem mexer na DLQ.
 8. Evento gravado no raw cuja publicação falhou fica `received`: depois do redrive, `uv run --env-file .env python scripts/agv.py raw republish --dry-run` lista e sem `--dry-run` republica os mais velhos que 15 min ([ADR-0033](docs/decisions/0033-cli-do-projeto-e-varredura-de-eventos-presos.md)).
 
 ## Modelo de dados

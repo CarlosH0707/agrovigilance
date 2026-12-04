@@ -40,15 +40,14 @@ class Alerts(Protocol):
         """Lê o último alerta do agendamento e grava o novo se `decide` aprovar, atomicamente."""
 
 
-def check(
+def evaluate(
     tenant_id: str,
     field_id: str,
     snapshots: Snapshots,
     fields: Fields,
-    alerts: Alerts,
-    now: Callable[[], datetime],
+    now: datetime,
 ) -> Assessment | None:
-    """Devolve a avaliação gravada como alerta, ou None se não houve alerta."""
+    """Avalia o agendamento em aberto no instante `now`, sem anti-spam e sem gravar nada."""
     snapshot = snapshots.get(tenant_id, field_id)
     if snapshot is None or snapshot.scheduled_for is None:
         return None
@@ -67,9 +66,20 @@ def check(
     producer = producer_temperature(field.crop, tenant_id, field.temperature_tolerable_max_c)
     adjustments = ADJUSTMENTS if producer is None else (*ADJUSTMENTS, producer)
     profile = resolve_profile(context, adjustments=adjustments)
+    return assess(snapshot.scheduled_for, snapshot.forecast, profile, now, field.timezone)
 
+
+def check(
+    tenant_id: str,
+    field_id: str,
+    snapshots: Snapshots,
+    fields: Fields,
+    alerts: Alerts,
+    now: Callable[[], datetime],
+) -> Assessment | None:
+    """Devolve a avaliação gravada como alerta, ou None se não houve alerta."""
     moment = now()
-    assessment = assess(snapshot.scheduled_for, snapshot.forecast, profile, moment, field.timezone)
+    assessment = evaluate(tenant_id, field_id, snapshots, fields, moment)
     if assessment is None:
         return None
     recorded = alerts.record_if(

@@ -2,7 +2,9 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from agrovigilance.application.check_spraying_alert import check
+import pytest
+
+from agrovigilance.application.check_spraying_alert import check, evaluate
 from agrovigilance.domain.alert_policy import LastAlert
 from agrovigilance.domain.field import Field
 from agrovigilance.domain.spraying_window import HourForecast, Level, SprayingSnapshot
@@ -149,3 +151,46 @@ def test_product_class_reaches_the_profile():
     assert run(snapshot(rain_hour=9), FakeAlerts()).level is Level.POSTPONE
     herbicide = snapshot(rain_hour=9, product_class="herbicida")
     assert run(herbicide, FakeAlerts()).level is Level.ATTENTION
+
+
+def evaluated(snap, field=FIELD, now=NOW):
+    return evaluate("p1", "f1", FakeSnapshots(snap), FakeFields(field), now)
+
+
+SCENARIOS = [
+    snapshot(),
+    snapshot(temperature=HOT),
+    snapshot(hot_hours=(4, 5)),
+    snapshot(wind=2, equipment=None),
+    snapshot(humidity=58, product="opera"),
+    snapshot(rain_hour=9),
+    snapshot(rain_hour=9, product_class="herbicida"),
+]
+
+
+@pytest.mark.parametrize("snap", SCENARIOS)
+def test_ca8_check_records_exactly_what_evaluate_returns(snap):
+    alerts = FakeAlerts()
+
+    result = run(snap, alerts)
+
+    assert result == evaluated(snap)
+    assert alerts.recorded == [(evaluated(snap), NOW)]
+
+
+def test_ca8_evaluate_ignores_anti_spam_and_is_repeatable():
+    snap = snapshot(temperature=HOT)
+    alerts = FakeAlerts()
+    run(snap, alerts)
+
+    assert run(snap, alerts) is None  # anti-spam segura a repetição
+    assert evaluated(snap) == evaluated(snap) is not None  # a avaliação em si não
+
+
+def test_ca8_evaluate_is_none_without_schedule_field_profile_or_coverage():
+    assert evaluated(snapshot(scheduled_for=None)) is None
+    assert evaluate("p1", "f1", FakeSnapshots(None), FakeFields(), NOW) is None
+    assert evaluated(snapshot(), field=None) is None
+    assert evaluated(snapshot(), field=replace(FIELD, crop="milho")) is None
+    # a espera da véspera é do anti-spam (check), não da avaliação
+    assert evaluated(snapshot(scheduled_for=NOW + timedelta(hours=30))) is not None
