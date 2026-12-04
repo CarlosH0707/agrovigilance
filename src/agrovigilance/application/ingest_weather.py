@@ -18,22 +18,23 @@ class WeatherStore(Protocol):
 def ingest(
     readings: Iterable[WeatherReading], store: WeatherStore, publisher: Publisher
 ) -> list[UUID]:
-    """Devolve os ids das horas novas; duplicatas não são publicadas."""
-    new_ids = []
+    """Devolve os ids das horas novas e publica uma mensagem por coleta, depois de gravar todas (ADR-0034)."""
+    new: list[tuple[UUID, WeatherReading]] = []
     for reading in readings:
         event_id = store.insert(idempotency_key(reading), reading)
-        if event_id is None:
-            continue
+        if event_id is not None:
+            new.append((event_id, reading))
+    if new:
+        first = new[0][1]
         publisher.publish(
             {
                 "source": "open_meteo_events",
-                "event_id": str(event_id),
-                "tenant_id": reading.tenant_id,
-                "field_id": reading.field_id,
+                "event_ids": [str(event_id) for event_id, _ in new],
+                "tenant_id": first.tenant_id,
+                "field_id": first.field_id,
             }
         )
-        new_ids.append(event_id)
-    return new_ids
+    return [event_id for event_id, _ in new]
 
 
 class ForecastSource(Protocol):

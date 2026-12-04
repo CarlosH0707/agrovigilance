@@ -1,6 +1,7 @@
 # 0033. CLI do projeto (`scripts/agv.py`) e varredura de eventos presos
 
 - **Status:** aceita. Comandos entregues: `raw republish`, `worker drain`, `webhook send`, `snapshot show [--assess]` e `dlq peek` (Fase 3.5, item 8). `webhook send` (HTTP para a API, para passar pela mesma validação) e `dlq peek` (boto3, como o `redrive_dlq.py`) não chamam caso de uso do pacote: são ferramentas sobre a API e sobre o SQS, sem regra de negócio.
+- **Nota (ADR-0034):** a republicação do clima passou a mandar mensagens `event_ids` agrupadas por talhão, em lotes de até 1000; `field_events` continua uma mensagem por evento. A contagem impressa segue por evento. Ver [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md).
 - **Data:** 2026-12-04
 - **Detalha:** [ADR-0004](0004-publicar-apos-commit-sem-outbox.md)
 

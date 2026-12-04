@@ -1,6 +1,6 @@
 # 0028. Anti-spam de alertas da janela de pulverização
 
-- **Status:** aceita
+- **Status:** aceita (a consequência "168 avaliações por coleta" mudou: a avaliação roda uma vez por coleta e talhão, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md))
 - **Data:** 2026-11-27
 
 ## Contexto

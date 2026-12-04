@@ -63,5 +63,6 @@ def test_same_fetch_twice_stores_and_publishes_each_hour_once(db, sqs):
     assert rows[1][3]["hourly"]["time"] == "2026-11-25T13:00"
     assert rows[1][3]["hourly"]["wind_speed_10m"] == 7.9
     got = sqs.receive_message(QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=1)
-    event_ids = sorted(json.loads(m["Body"])["event_id"] for m in got.get("Messages", []))
-    assert event_ids == sorted(str(r[0]) for r in rows)
+    bodies = [json.loads(m["Body"]) for m in got.get("Messages", [])]
+    assert len(bodies) == 1  # uma coleta, uma mensagem (CA2)
+    assert sorted(bodies[0]["event_ids"]) == sorted(str(r[0]) for r in rows)

@@ -58,8 +58,8 @@ class _Spy:
     def set_status(self, event_id, status):
         self.status = status
 
-    def insert(self, item):
-        self.core.append(item)
+    def insert_all(self, items):
+        self.core.extend(items)
 
     def refresh(self, *_):
         pass
@@ -74,7 +74,7 @@ def test_fetched_at_is_the_ingestion_time_without_docker():
     ingested = datetime(2026, 1, 1, 12, tzinfo=UTC)
     spy = _Spy(_readings()[0], occurred_at=datetime(2026, 1, 1, tzinfo=UTC), ingested_at=ingested)
 
-    process_weather(uuid.uuid4(), spy, spy, spy, lambda *_: None)
+    process_weather([uuid.uuid4()], spy, spy, spy, lambda *_: None)
 
     assert spy.core[0].fetched_at == ingested
     assert spy.status == "processed"
@@ -85,7 +85,7 @@ def test_poller_output_is_accepted_by_the_worker_without_docker():
     spies = [_Spy(reading) for reading in _readings()]
 
     for spy in spies:
-        process_weather(uuid.uuid4(), spy, spy, spy, lambda *_: None)
+        process_weather([uuid.uuid4()], spy, spy, spy, lambda *_: None)
 
     assert [s.status for s in spies] == ["processed"] * len(HOURS)
     assert all(len(s.core) == 1 for s in spies)
@@ -183,7 +183,7 @@ def test_fetched_at_comes_from_the_collection(db, tenant):
             readings, OpenMeteoEventRepository(conn), NoopPublisher()
         )
 
-        handlers_for(conn)["open_meteo_events"](event_id)
+        handlers_for(conn)["open_meteo_events"]([event_id])
 
         [(occurred_at, ingested_at)] = conn.execute(
             "SELECT occurred_at, ingested_at FROM raw.open_meteo_events"
@@ -200,10 +200,10 @@ def test_everything_the_poller_stores_the_worker_accepts(db, tenant):
     with psycopg.connect(db, autocommit=True) as conn:
         ids = ingest_weather.ingest(readings, OpenMeteoEventRepository(conn), NoopPublisher())
 
-        statuses = [handlers_for(conn)["open_meteo_events"](event_id) for event_id in ids]
+        status = handlers_for(conn)["open_meteo_events"](ids)
 
         stored = conn.execute("SELECT count(*) FROM core.weather_forecasts").fetchone()[0]
         raw_status = conn.execute("SELECT DISTINCT status FROM raw.open_meteo_events").fetchall()
-    assert statuses == ["processed"] * len(HOURS)
+    assert status == "processed"
     assert stored == len(HOURS)
     assert raw_status == [("processed",)]

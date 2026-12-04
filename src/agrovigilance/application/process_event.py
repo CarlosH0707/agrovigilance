@@ -1,25 +1,36 @@
-"""Caso de uso do worker: raw → canônico em core, uma mensagem por vez (ADR-0019, ADR-0021).
+"""Caso de uso do worker: raw → canônico em core, uma mensagem por vez (ADR-0019, ADR-0021, ADR-0034).
 
+Uma mensagem de clima é uma coleta inteira de um talhão: grava todas as horas numa transação.
 Idempotente sem transação entre tabelas: se cair entre gravar o core e marcar o raw,
 a mensagem volta, o INSERT no core não duplica (UNIQUE raw_event_id), o snapshot é
 recalculado de novo (ADR-0022), o anti-spam não repete o alerta (ADR-0028) e o status é marcado.
 """
 
-from collections.abc import Callable, Mapping
-from typing import Literal, Protocol
+from collections.abc import Callable, Mapping, Sequence
+from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, TypeAdapter
 
 from agrovigilance.domain import field_operation, weather_forecast
 from agrovigilance.domain.raw_event import RawEvent
 
 
-class EventMessage(BaseModel):
-    """O que o worker precisa da mensagem fina; os outros campos são ignorados."""
+class WeatherMessage(BaseModel):
+    """Uma coleta de um talhão: as horas novas, na ordem da coleta (ADR-0034)."""
 
-    source: Literal["open_meteo_events", "field_events"]
+    source: Literal["open_meteo_events"]
+    event_ids: Annotated[list[UUID], Field(min_length=1)]
+
+
+class FieldEventMessage(BaseModel):
+    source: Literal["field_events"]
     event_id: UUID
+
+
+# O worker só precisa destes campos da mensagem fina; os outros são ignorados.
+EventMessage = Annotated[WeatherMessage | FieldEventMessage, Field(discriminator="source")]
+_MESSAGE: TypeAdapter[WeatherMessage | FieldEventMessage] = TypeAdapter(EventMessage)
 
 
 class RawEvents(Protocol):
@@ -32,6 +43,11 @@ class CanonicalStore[T](Protocol):
         """Grava uma vez por `raw_event_id`; repetir não faz nada."""
 
 
+class ForecastStore[T](Protocol):
+    def insert_all(self, items: Sequence[T]) -> None:
+        """Grava todos ou nenhum; repetir não faz nada."""
+
+
 class Fields(Protocol):
     def exists(self, tenant_id: str, field_id: str) -> bool:
         """O talhão está cadastrado para esse produtor (ADR-0026)."""
@@ -42,14 +58,16 @@ class Snapshot(Protocol):
         """Recalcula o read model do talhão a partir de core; repetir dá o mesmo resultado."""
 
 
-Handler = Callable[[UUID], str]
+Handler = Callable[..., str]  # clima recebe a lista de ids da coleta; apontamento, um id
 # Depois do snapshot atualizado: avalia a janela e registra o alerta, se houver (ADR-0028).
 CheckAlert = Callable[[str, str], object]
 
 
 def handle(body: str, handlers: Mapping[str, Handler]) -> str:
     """Valida a mensagem e chama o handler da fonte; devolve o status gravado no raw."""
-    message = EventMessage.model_validate_json(body)
+    message = _MESSAGE.validate_json(body)
+    if isinstance(message, WeatherMessage):
+        return handlers[message.source](message.event_ids)
     return handlers[message.source](message.event_id)
 
 
@@ -62,20 +80,24 @@ def _load(raw: RawEvents, event_id: UUID) -> RawEvent:
 
 
 def process_weather(
-    event_id: UUID,
+    event_ids: Sequence[UUID],
     raw: RawEvents,
-    core: CanonicalStore[weather_forecast.WeatherForecast],
+    core: ForecastStore[weather_forecast.WeatherForecast],
     snapshot: Snapshot,
     check_alert: CheckAlert,
 ) -> str:
-    row = _load(raw, event_id)
-    # Unidade ou fuso errado levanta ValueError: é bug na ingestão, então vai para a DLQ.
-    core.insert(
-        weather_forecast.from_raw(row.id, row.tenant_id, row.field_id, row.ingested_at, row.payload)
-    )
-    snapshot.refresh(row.tenant_id, row.field_id)
-    check_alert(row.tenant_id, row.field_id)
-    raw.set_status(event_id, "processed")
+    rows = [_load(raw, event_id) for event_id in event_ids]
+    # Unidade ou fuso errado levanta ValueError antes de gravar qualquer hora: coleta é tudo ou nada.
+    forecasts = [
+        weather_forecast.from_raw(r.id, r.tenant_id, r.field_id, r.ingested_at, r.payload)
+        for r in rows
+    ]
+    core.insert_all(forecasts)
+    for tenant_id, field_id in dict.fromkeys((r.tenant_id, r.field_id) for r in rows):
+        snapshot.refresh(tenant_id, field_id)
+        check_alert(tenant_id, field_id)
+    for event_id in event_ids:
+        raw.set_status(event_id, "processed")
     return "processed"
 
 

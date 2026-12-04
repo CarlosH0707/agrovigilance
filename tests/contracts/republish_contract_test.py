@@ -104,7 +104,7 @@ def test_ca8_republished_message_is_accepted_by_the_real_handle_for_both_sources
 
         statuses = [handle(json.dumps(m), handlers_for(conn)) for m in publisher.messages]
 
-        assert statuses == ["processed"] * (1 + HOURS)
+        assert statuses == ["processed"] * 2  # o apontamento e a coleta agrupada (ADR-0034)
         state = _state(conn)
         assert find_received(_sources(conn), timedelta(0)) == []
     assert state["forecasts"] == HOURS and state["operations"] == 1
