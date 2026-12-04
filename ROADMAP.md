@@ -63,6 +63,8 @@ Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutaç�
 7. [x] Republicar evento preso em `received` (a varredura que o ADR-0004 prometeu) via o primeiro comando do CLI do projeto `scripts/agv.py` *(ADR do CLI)*
 8. [x] CLI do projeto, demais comandos (worker uma vez, enviar webhook, ver snapshot, espiar a DLQ) e feature map do QA
 9. [ ] Provar se o recálculo do snapshot e do anti-spam a cada hora da coleta gera alerta falso; se gerar, ADR para recalcular uma vez por talhão e coleta *(prova: 1 sessão; mudança, se vier: 2 sessões)*
+   - [x] Prova: **gera**. No meio da coleta o snapshot mistura horas da coleta nova e da anterior (ou só tem parte das horas, na primeira coleta), a busca de janela falha e grava `no_window`, que é piora e passa na hora; a volta para `postpone` fica presa pelo intervalo de 4 h. Repro em `tests/contracts/poller_alert_contract_test.py` (`xfail` estrito)
+   - [ ] ADR e correção: avaliar uma vez por talhão e coleta; tirar os `xfail`
 10. [ ] Verificador de tipos (pyright) em `src` *(ADR)*
 11. [ ] Tipos do domínio: enums nos ajustes do perfil, status do raw com CHECK, tipo único da mensagem da fila
 12. [ ] Limpeza: tirar `last_operation_type`/`last_operation_at` do snapshot e `brand` do contexto (sem uso; nota de status nos ADR-0022 e ADR-0024), juntar o SELECT duplicado dos talhões, pôr o `ARCHITECTURE.md` em dia
