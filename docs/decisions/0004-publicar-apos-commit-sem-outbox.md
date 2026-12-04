@@ -2,6 +2,7 @@
 
 - **Status:** aceita
 - **Data:** 2026-11-24
+- **Nota (2026-12-04):** a varredura prometida abaixo é o `scripts/agv.py raw republish` ([ADR-0033](0033-cli-do-projeto-e-varredura-de-eventos-presos.md)).
 
 ## Contexto
 Gravar no banco e publicar na fila são duas operações sem transação comum (dual write). Se o processo cair entre as duas, o evento fica gravado mas nunca é processado.

@@ -41,6 +41,7 @@ docker compose up -d --wait # Postgres 19 (porta 5432) e Floci/SQS (porta 4566)
 uv run --env-file .env python scripts/migrate.py  # aplica as migrations pendentes
 uv run --env-file .env python scripts/create_queues.py  # cria fila + DLQ (o Floci não guarda: rode após cada up)
 uv run --env-file .env python scripts/redrive_dlq.py  # devolve a DLQ para a fila, depois de corrigir a causa
+uv run --env-file .env python scripts/agv.py raw republish [--older-than MIN] [--dry-run]  # republica eventos presos em received (ADR-0033)
 uv run --env-file .env uvicorn agrovigilance.entrypoints.api:app  # API em http://localhost:8000 (/docs)
 uv run pytest                  # testes unitários (não precisam do Docker)
 uv run pytest -m integration   # testes de integração (sobem Postgres e Floci descartáveis via testcontainers)
