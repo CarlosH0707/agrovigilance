@@ -1,8 +1,10 @@
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from agrovigilance.application.ingest_weather import collect, ingest
+from agrovigilance.domain.event_message import WeatherMessage
 from agrovigilance.domain.field import Field
 from agrovigilance.domain.weather_reading import WeatherReading
 
@@ -44,14 +46,15 @@ def test_each_new_hour_is_stored_and_published():
     new_ids = ingest(readings(), store, publisher)
 
     assert len(new_ids) == 3
-    assert publisher.messages == [
-        {
-            "source": "open_meteo_events",
-            "event_ids": [str(i) for i in new_ids],
-            "tenant_id": "t1",
-            "field_id": "f1",
-        }
-    ]
+    [message] = publisher.messages
+    assert isinstance(message, WeatherMessage)
+    # CA5: o corpo JSON mantém as chaves e valores da main.
+    assert json.loads(message.model_dump_json()) == {
+        "source": "open_meteo_events",
+        "event_ids": [str(i) for i in new_ids],
+        "tenant_id": "t1",
+        "field_id": "f1",
+    }
 
 
 def test_same_fetch_hour_twice_publishes_nothing_new():
@@ -96,7 +99,7 @@ def test_collect_reads_each_field_with_its_own_ids():
     results = collect([field("a"), field("b", "p2")], source, store, publisher, FETCHED)
 
     assert {k: len(v) for k, v in results.items()} == {("p1", "a"): 1, ("p2", "b"): 1}
-    assert {(m["tenant_id"], m["field_id"]) for m in publisher.messages} == {
+    assert {(m.tenant_id, m.field_id) for m in publisher.messages} == {
         ("p1", "a"),
         ("p2", "b"),
     }
@@ -140,7 +143,7 @@ def test_ca2_collection_publishes_one_message_with_ids_in_collection_order_after
     new_ids = ingest(readings(hours=5), store, publisher)
 
     [message] = publisher.messages
-    assert message["event_ids"] == [str(i) for i in new_ids]
+    assert message.event_ids == new_ids
     assert [store.rows[k] for k in store.rows] == new_ids  # a ordem da coleta é a da gravação
     assert publisher.stored_when_published == [5]
 
@@ -161,7 +164,7 @@ def test_ca2_only_new_hours_go_in_the_message_of_a_partial_recollection():
     new_ids = ingest(readings(hours=4), store, publisher)
 
     assert len(new_ids) == 2
-    assert publisher.messages[-1]["event_ids"] == [str(i) for i in new_ids]
+    assert publisher.messages[-1].event_ids == new_ids
 
 
 def test_ca2_two_fields_publish_two_messages():
@@ -176,7 +179,7 @@ def test_ca2_two_fields_publish_two_messages():
 
     collect([field("a"), field("b")], source, store, publisher, FETCHED)
 
-    assert [(m["tenant_id"], m["field_id"], len(m["event_ids"])) for m in publisher.messages] == [
+    assert [(m.tenant_id, m.field_id, len(m.event_ids)) for m in publisher.messages] == [
         ("p1", "a", 3),
         ("p1", "b", 3),
     ]

@@ -57,9 +57,9 @@ entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), wor
 1. A fonte chega (poll ou webhook) e calculamos a `idempotency_key`.
 2. `INSERT INTO raw.<fonte>_events ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING id` (no `raw.field_events`, `ON CONFLICT (tenant_id, idempotency_key)`: a chave é única por produtor, [ADR-0032](docs/decisions/0032-chave-de-idempotencia-do-webhook-por-produtor.md)).
 3. Sem `id` de volta → duplicata: responde OK e **não** publica nada.
-4. Com `id` → depois do commit, publica uma mensagem fina na fila (`source` + `event_id` + metadados, sem o payload). No clima, uma mensagem por talhão e coleta, com `event_ids` ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)).
+4. Com `id` → depois do commit, publica uma mensagem fina na fila (`source` + `event_id` + metadados, sem o payload). A mensagem tem um tipo só (`domain/event_message.py`: `Source`, `FieldEventMessage`, `WeatherMessage`), usado por quem publica e pelo worker. No clima, uma mensagem por talhão e coleta, com `event_ids` ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)).
 
-`POST /webhooks/field` ([ADR-0016](docs/decisions/0016-fastapi-para-a-api-http.md)) exige `tenant_id`, `field_id`, `type` (texto livre na Fase 1) e `occurred_at` com fuso; `source_event_id` é opcional e campos extras são guardados no payload. Responde **202** (novo, com `event_id`), **200** (`duplicate`) ou **422** (inválido).
+`POST /webhooks/field` ([ADR-0016](docs/decisions/0016-fastapi-para-a-api-http.md)) exige `tenant_id` (UUID canônico: minúsculo, com hífens; qualquer outra grafia leva **422**, porque o `tenant_id` entra na chave de idempotência e normalizar esconderia o erro do cliente; [ADR-0036](docs/decisions/0036-tenant-id-canonico-na-entrada.md)), `field_id`, `type` (texto livre na Fase 1) e `occurred_at` com fuso; `source_event_id` é opcional e campos extras são guardados no payload. Responde **202** (novo, com `event_id`), **200** (`duplicate`) ou **422** (inválido).
 
 O poller da Open-Meteo ([ADR-0018](docs/decisions/0018-ingestao-open-meteo-por-hora.md)) busca 7 dias de previsão horária ([ADR-0025](docs/decisions/0025-previsao-de-7-dias.md)) de cada talhão cadastrado em `core.fields` ([ADR-0026](docs/decisions/0026-cadastro-de-produtores-e-talhoes.md)) e grava uma linha por hora prevista no raw e publica **uma** mensagem por talhão e coleta, depois de gravar todas as horas ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)); a falha de um talhão não para os outros: `uv run --env-file .env python -m agrovigilance.entrypoints.poller`.
 
@@ -109,7 +109,7 @@ Colunas comuns às duas (cada fonte pode ganhar colunas próprias):
 | `occurred_at` | timestamptz | quando o fato aconteceu |
 | `ingested_at` | timestamptz | quando chegou, `DEFAULT now()` |
 | `payload` | JSONB | payload bruto, como veio |
-| `status` | text | `received` → `processed` ou `rejected` ([ADR-0019](docs/decisions/0019-canonical-payload-por-tipo.md)); única coluna que muda |
+| `status` | text | `received` → `processed` ou `rejected` ([ADR-0019](docs/decisions/0019-canonical-payload-por-tipo.md)), com `CHECK` no banco (V0012) e `RawStatus` no código; única coluna que muda |
 
 Índices: só a PK e a UNIQUE (`idempotency_key`; no `raw.field_events`, `(tenant_id, idempotency_key)`, V0011); nenhuma query lê o raw por talhão ou por `payload`, então não há outros (V0010).
 

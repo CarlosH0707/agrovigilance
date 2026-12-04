@@ -15,13 +15,15 @@ from scripts.migrate import migrate
 
 pytestmark = pytest.mark.integration
 
+TENANT = "7b0e1f3a-5c2d-4e8b-9a61-3f4d2c1b0a99"
+
 
 def test_duplicate_post_stores_once_and_publishes_once(db, sqs):
     migrate(db)
     suffix = uuid.uuid4().hex[:8]
     queue_url = ensure_queues(sqs, f"events-{suffix}", f"events-{suffix}-dlq")
     event = {
-        "tenant_id": "t1",
+        "tenant_id": TENANT,
         "field_id": "f1",
         "type": "spray_scheduled",
         "occurred_at": "2026-11-25T10:00:00-03:00",
@@ -49,6 +51,6 @@ def test_duplicate_post_stores_once_and_publishes_once(db, sqs):
     got = sqs.receive_message(QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=1)
     bodies = [json.loads(m["Body"]) for m in got.get("Messages", [])]
     assert bodies == [
-        {"source": "field_events", "event_id": str(row_id), "tenant_id": "t1", "field_id": "f1"}
+        {"source": "field_events", "event_id": str(row_id), "tenant_id": TENANT, "field_id": "f1"}
     ]
     assert first.json()["event_id"] == str(row_id)

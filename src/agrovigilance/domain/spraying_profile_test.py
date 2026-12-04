@@ -2,6 +2,8 @@ from dataclasses import replace
 
 import pytest
 
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import CATALOG, ProductClass
 from agrovigilance.domain.spraying_profile import (
     ADJUSTMENTS,
     COFFEE,
@@ -72,15 +74,13 @@ def test_matching_adjustments_apply_from_least_to_most_specific():
     humid = bound(BoundKind.MIN, 65)
     adjustments = (
         # Mais específico primeiro na lista: a ordem final vem do tamanho do match.
-        ProfileAdjustment(
-            {"region": "ES", "equipment": "turboatomizador"}, {"temperature_max_c": hotter}
-        ),
+        ProfileAdjustment({"region": "ES", "equipment": "trator"}, {"temperature_max_c": hotter}),
         ProfileAdjustment({"region": "ES"}, {"temperature_max_c": hot}),
         ProfileAdjustment({"product_class": "biologico"}, {"humidity_min_pct": humid}),
         ProfileAdjustment({"region": "MG"}, {"application_hours": 9}),
     )
     context = ApplicationContext(
-        crop="cafe", region="ES", product_class="biologico", equipment="turboatomizador"
+        crop="cafe", region="ES", product_class="biologico", equipment="trator"
     )
 
     profile = resolve_profile(context, adjustments=adjustments)
@@ -113,10 +113,10 @@ def test_invalid_adjustment_is_rejected(match, changes):
 def test_product_beats_product_class_on_a_tie():
     # Mesmo tamanho de match: o campo mais específico vence, seja qual for a ordem na lista.
     adjustments = (
-        ProfileAdjustment({"product": "x"}, {"rainfree_hours_after": 4}),
+        ProfileAdjustment({"product": "opera"}, {"rainfree_hours_after": 4}),
         ProfileAdjustment({"product_class": "herbicida"}, {"rainfree_hours_after": 2}),
     )
-    context = ApplicationContext(crop="cafe", product_class="herbicida", product="x")
+    context = ApplicationContext(crop="cafe", product_class="herbicida", product="opera")
     assert resolve_profile(context, adjustments=adjustments).rainfree_hours_after == 4
 
 
@@ -189,3 +189,71 @@ def test_producer_temperature_equal_to_the_ideal_has_no_tolerance():
 def test_tolerance_equal_to_the_ideal_is_rejected(kind, ideal):
     with pytest.raises(ValueError):
         bound(kind, ideal, ideal)
+
+
+@pytest.mark.parametrize(
+    "match",
+    [
+        {"equipment": "drones"},
+        {"equipment": "turboatomizador"},
+        {"product_class": "biológico"},
+        {"product_class": "biologicos"},
+        {"product": "prioriextra"},
+        {"product": "Opera"},  # o id é minúsculo; o nome do catálogo não vale aqui
+        {"region": "ES", "equipment": "drones"},  # um valor ruim entre válidos
+    ],
+)
+def test_ca1_adjustment_with_a_value_outside_the_closed_list_fails_on_construction(match):
+    with pytest.raises(ValueError):
+        ProfileAdjustment(match, {"application_hours": 3})
+
+
+@pytest.mark.parametrize("value", [["drone"], None, 1, {"drone"}])
+def test_ca1_non_text_value_in_a_closed_list_field_is_a_value_error(value):
+    with pytest.raises(ValueError):
+        ProfileAdjustment({"equipment": value}, {"application_hours": 3})
+
+
+@pytest.mark.parametrize(
+    "match",
+    [{"equipment": e.value} for e in Equipment]
+    + [{"product_class": c.value} for c in ProductClass]
+    + [{"product": p} for p in CATALOG]
+    + [{"region": "qualquer coisa"}, {"producer": "p-1"}, {"brand": "marca livre"}],
+)
+def test_ca1_values_inside_the_lists_and_free_fields_still_build(match):
+    ProfileAdjustment(match, {"application_hours": 3})
+
+
+def test_ca1_registered_adjustments_and_producer_temperature_still_build():
+    assert len(ADJUSTMENTS) > 0  # construídos na importação do módulo
+    assert producer_temperature("cafe", "p-1", 35) is not None
+
+
+def test_ca2_context_accepts_a_product_outside_the_catalog():
+    context = ApplicationContext(crop="cafe", product="Clopam")
+
+    assert resolve_profile(context) is COFFEE  # sem bula, perfil base
+
+
+def test_ca2_enum_context_resolves_the_same_profile_as_the_text_context():
+    # Regressão: o contexto agora traz Equipment/ProductClass; o perfil não pode mudar.
+    for equipment in Equipment:
+        assert resolve_profile(ApplicationContext("cafe", equipment=equipment)) == resolve_profile(
+            ApplicationContext("cafe", equipment=str(equipment.value))
+        )
+        # fatos da main: só o costal mantém um vento mínimo (tolerável até 0)
+        wind_min = resolve_profile(ApplicationContext("cafe", equipment=equipment)).wind_min_kmh
+        assert (wind_min is None) == (equipment is not Equipment.BACKPACK)
+    for product_class in ProductClass:
+        assert resolve_profile(
+            ApplicationContext("cafe", product_class=product_class)
+        ) == resolve_profile(ApplicationContext("cafe", product_class=str(product_class.value)))
+    for product_id, product in CATALOG.items():
+        assert resolve_profile(
+            ApplicationContext("cafe", product=product_id, product_class=product.product_class)
+        ) == resolve_profile(
+            ApplicationContext(
+                "cafe", product=product_id, product_class=str(product.product_class.value)
+            )
+        )

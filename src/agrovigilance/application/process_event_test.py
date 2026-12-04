@@ -10,7 +10,8 @@ from agrovigilance.application.process_event import (
     process_field_operation,
     process_weather,
 )
-from agrovigilance.domain.raw_event import RawEvent
+from agrovigilance.domain.event_message import Source
+from agrovigilance.domain.raw_event import RawEvent, RawStatus
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=UTC)
 WEATHER_PAYLOAD = {
@@ -142,8 +143,10 @@ def test_missing_raw_row_raises():
 def test_handle_routes_by_source():
     event_id = uuid4()
     seen = []
-    handlers = {"field_events": lambda i: seen.append(i) or "processed"}
-    body = json.dumps({"source": "field_events", "event_id": str(event_id), "tenant_id": "t1"})
+    handlers = {Source.FIELD_EVENTS: lambda i: seen.append(i) or RawStatus.PROCESSED}
+    body = json.dumps(
+        {"source": "field_events", "event_id": str(event_id), "tenant_id": "t1", "field_id": "f1"}
+    )
 
     assert handle(body, handlers) == "processed"
     assert seen == [event_id]
@@ -152,7 +155,7 @@ def test_handle_routes_by_source():
 def test_ca3_handle_gives_the_weather_handler_all_ids_in_order():
     ids = [uuid4() for _ in range(4)]
     seen = []
-    handlers = {"open_meteo_events": lambda i: seen.append(list(i)) or "processed"}
+    handlers = {Source.OPEN_METEO_EVENTS: lambda i: seen.append(list(i)) or RawStatus.PROCESSED}
     body = json.dumps(
         {
             "source": "open_meteo_events",
@@ -170,26 +173,63 @@ def test_ca3_handle_gives_the_weather_handler_all_ids_in_order():
     "body",
     [
         "não é json",
-        json.dumps({"source": "outra_fonte", "event_id": str(uuid4())}),
-        json.dumps({"source": "field_events", "event_id": "123"}),
+        json.dumps(
+            {"source": "outra_fonte", "event_id": str(uuid4()), "tenant_id": "t1", "field_id": "f1"}
+        ),
+        json.dumps(
+            {"source": "field_events", "event_id": "123", "tenant_id": "t1", "field_id": "f1"}
+        ),
         # CA7: formato antigo de clima (um id por hora) é inválido, vai para a DLQ.
-        json.dumps({"source": "open_meteo_events", "event_id": str(uuid4())}),
-        json.dumps({"source": "open_meteo_events", "event_ids": []}),
-        json.dumps({"source": "open_meteo_events", "event_ids": ["123"]}),
+        json.dumps(
+            {
+                "source": "open_meteo_events",
+                "event_id": str(uuid4()),
+                "tenant_id": "t1",
+                "field_id": "f1",
+            }
+        ),
+        json.dumps(
+            {"source": "open_meteo_events", "event_ids": [], "tenant_id": "t1", "field_id": "f1"}
+        ),
+        json.dumps(
+            {
+                "source": "open_meteo_events",
+                "event_ids": ["123"],
+                "tenant_id": "t1",
+                "field_id": "f1",
+            }
+        ),
         # CA8: apontamento continua com `event_id` único.
-        json.dumps({"source": "field_events", "event_ids": [str(uuid4())]}),
+        json.dumps(
+            {
+                "source": "field_events",
+                "event_ids": [str(uuid4())],
+                "tenant_id": "t1",
+                "field_id": "f1",
+            }
+        ),
     ],
 )
 def test_handle_refuses_malformed_message(body):
-    handlers = {"field_events": lambda i: "processed", "open_meteo_events": lambda i: "processed"}
+    handlers = {
+        Source.FIELD_EVENTS: lambda i: RawStatus.PROCESSED,
+        Source.OPEN_METEO_EVENTS: lambda i: RawStatus.PROCESSED,
+    }
     with pytest.raises(ValidationError):
         handle(body, handlers)
 
 
 def test_ca7_old_weather_message_never_reaches_the_handler():
     called = []
-    handlers = {"open_meteo_events": lambda i: called.append(i) or "processed"}
-    body = json.dumps({"source": "open_meteo_events", "event_id": str(uuid4()), "tenant_id": "t1"})
+    handlers = {Source.OPEN_METEO_EVENTS: lambda i: called.append(i) or RawStatus.PROCESSED}
+    body = json.dumps(
+        {
+            "source": "open_meteo_events",
+            "event_id": str(uuid4()),
+            "tenant_id": "t1",
+            "field_id": "f1",
+        }
+    )
 
     with pytest.raises(ValidationError):
         handle(body, handlers)
@@ -315,3 +355,36 @@ def test_ca5_same_collection_twice_ends_in_the_same_core_and_processed_raw():
 
     assert core.items == first and list(core.items) == ids
     assert raw.status == dict.fromkeys(ids, "processed")
+
+
+def test_ca3_statuses_written_and_returned_are_raw_status_members():
+    raw, core, snapshot = FakeRaw(WEATHER_PAYLOAD), FakeCore(), FakeSnapshot()
+    weather_id = only_id(raw)
+    returned = process_weather([weather_id], raw, core, snapshot, snapshot.check_alert)
+
+    ops = FakeRaw({"type": "pulverizacao_concluida"}, {"type": "colheita"})
+    ok_id, bad_id = ops.rows
+    done = process_field_operation(ok_id, ops, core, snapshot, FakeFields(), snapshot.check_alert)
+    refused = process_field_operation(
+        bad_id, ops, core, snapshot, FakeFields(), snapshot.check_alert
+    )
+
+    assert (type(returned), type(done), type(refused)) == (RawStatus,) * 3
+    assert (returned, done, refused) == (
+        RawStatus.PROCESSED,
+        RawStatus.PROCESSED,
+        RawStatus.REJECTED,
+    )
+    assert all(type(v) is RawStatus for v in [*raw.status.values(), *ops.status.values()])
+    assert ops.status == {ok_id: RawStatus.PROCESSED, bad_id: RawStatus.REJECTED}
+
+
+def test_ca3_unregistered_field_writes_a_raw_status_member():
+    raw, core, snapshot = FakeRaw({"type": "pulverizacao_concluida"}), FakeCore(), FakeSnapshot()
+    event_id = only_id(raw)
+
+    status = process_field_operation(
+        event_id, raw, core, snapshot, FakeFields(("t1", "outro")), snapshot.check_alert
+    )
+
+    assert type(status) is RawStatus and type(raw.status[event_id]) is RawStatus

@@ -1,6 +1,5 @@
 """Contrato republicação → worker: a mensagem republicada é aceita pelo `handle` real (CA8) e republicar não duplica (CA7)."""
 
-import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -102,7 +101,7 @@ def test_ca8_republished_message_is_accepted_by_the_real_handle_for_both_sources
         counts = republish(find_received(_sources(conn), timedelta(minutes=15)), publisher)
         assert counts == {"field_events": 1, "open_meteo_events": HOURS}
 
-        statuses = [handle(json.dumps(m), handlers_for(conn)) for m in publisher.messages]
+        statuses = [handle(m.model_dump_json(), handlers_for(conn)) for m in publisher.messages]
 
         assert statuses == ["processed"] * 2  # o apontamento e a coleta agrupada (ADR-0034)
         state = _state(conn)
@@ -111,7 +110,7 @@ def test_ca8_republished_message_is_accepted_by_the_real_handle_for_both_sources
     [(snapshot,)] = state["snapshot"]
     assert datetime.fromisoformat(snapshot["scheduled_spraying_for"]) == SCHEDULED
     assert state["status"] == [("processed",)] * (1 + HOURS)
-    assert [s["source"] for s in publisher.messages].count("field_events") == 1
+    assert [s.source for s in publisher.messages].count("field_events") == 1
 
 
 def test_ca7_republishing_twice_duplicates_nothing(db, tenant):
@@ -121,13 +120,13 @@ def test_ca7_republishing_twice_duplicates_nothing(db, tenant):
         first = _Capture()
         republish(find_received(_sources(conn), timedelta(minutes=15)), first)
         for message in first.messages:
-            handle(json.dumps(message), handlers)
+            handle(message.model_dump_json(), handlers)
         after_first = _state(conn)
 
         # Segunda varredura sem nada preso e uma mensagem republicada à força (a original ainda na fila).
         assert find_received(_sources(conn), timedelta(minutes=15)) == []
         for message in first.messages:
-            handle(json.dumps(message), handlers)
+            handle(message.model_dump_json(), handlers)
 
         assert _state(conn) == after_first
     assert after_first["forecasts"] == HOURS

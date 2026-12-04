@@ -162,7 +162,7 @@ def test_ca6_invalid_response_through_collect_leaves_raw_and_queue_empty_and_oth
 
     assert isinstance(results[("p1", "a")], ValueError)
     assert len(results[("p1", "b")]) == len(HOURS)
-    assert {m["field_id"] for m in publisher.messages} == {"b"}
+    assert {m.field_id for m in publisher.messages} == {"b"}
     assert {r.field_id for r in store.rows} == {"b"}
 
 

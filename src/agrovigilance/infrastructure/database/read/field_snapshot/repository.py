@@ -4,6 +4,8 @@ from pathlib import Path
 
 import psycopg
 
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import ProductClass
 from agrovigilance.domain.spraying_window import HourForecast, SprayingSnapshot
 from agrovigilance.infrastructure.database.sql import read_query
 
@@ -28,6 +30,6 @@ class FieldSnapshotRepository:
             [HourForecast.from_snapshot(item) for item in forecast],
             scheduled_for,
             product,
-            product_class,
-            equipment,
+            ProductClass(product_class) if product_class else None,
+            Equipment(equipment) if equipment else None,
         )

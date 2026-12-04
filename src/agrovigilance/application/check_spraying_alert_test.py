@@ -7,6 +7,8 @@ import pytest
 from agrovigilance.application.check_spraying_alert import check, evaluate
 from agrovigilance.domain.alert_policy import LastAlert
 from agrovigilance.domain.field import Field
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import ProductClass
 from agrovigilance.domain.spraying_window import HourForecast, Level, SprayingSnapshot
 
 NOW = datetime(2026, 11, 27, 9, tzinfo=UTC)  # 6h no ES
@@ -40,7 +42,7 @@ def snapshot(
     *,
     temperature=25.0,
     scheduled_for=SCHEDULED,
-    equipment="trator",
+    equipment=Equipment.TRACTOR,
     product=None,
     humidity=70,
     wind=8,
@@ -137,7 +139,7 @@ def test_equipment_reaches_the_profile():
     # 2 km/h a 10 m ≈ 1,5 km/h a 2 m: abaixo do mínimo, exceto no trator.
     weak = {"wind": 2}
     assert run(snapshot(equipment=None, **weak), FakeAlerts()).level is Level.NO_WINDOW
-    assert run(snapshot(equipment="trator", **weak), FakeAlerts()).level is Level.OK
+    assert run(snapshot(equipment=Equipment.TRACTOR, **weak), FakeAlerts()).level is Level.OK
 
 
 def test_product_reaches_the_profile():
@@ -149,7 +151,7 @@ def test_product_reaches_the_profile():
 def test_product_class_reaches_the_profile():
     # Chuva 5 h depois do fim da aplicação: bloqueia no perfil base; herbicida só exige 2 h secas.
     assert run(snapshot(rain_hour=9), FakeAlerts()).level is Level.POSTPONE
-    herbicide = snapshot(rain_hour=9, product_class="herbicida")
+    herbicide = snapshot(rain_hour=9, product_class=ProductClass.HERBICIDE)
     assert run(herbicide, FakeAlerts()).level is Level.ATTENTION
 
 
@@ -164,7 +166,7 @@ SCENARIOS = [
     snapshot(wind=2, equipment=None),
     snapshot(humidity=58, product="opera"),
     snapshot(rain_hour=9),
-    snapshot(rain_hour=9, product_class="herbicida"),
+    snapshot(rain_hour=9, product_class=ProductClass.HERBICIDE),
 ]
 
 

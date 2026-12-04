@@ -16,6 +16,7 @@ import psycopg
 
 from agrovigilance.application.check_spraying_alert import evaluate
 from agrovigilance.application.republish_received import find_received, republish
+from agrovigilance.domain.event_message import Source
 from agrovigilance.entrypoints.worker import process_once
 from agrovigilance.infrastructure.database.connection import conninfo_from_env
 from agrovigilance.infrastructure.database.core.fields.repository import FieldRepository
@@ -87,14 +88,14 @@ def _parser() -> argparse.ArgumentParser:
 def _republish(older_than: int, dry_run: bool) -> int:
     with psycopg.connect(conninfo_from_env(), autocommit=True) as conn:
         sources = {
-            "field_events": FieldEventRepository(conn),
-            "open_meteo_events": OpenMeteoEventRepository(conn),
+            Source.FIELD_EVENTS: FieldEventRepository(conn),
+            Source.OPEN_METEO_EVENTS: OpenMeteoEventRepository(conn),
         }
         found = find_received(sources, timedelta(minutes=older_than))
     if dry_run:
         for source, event in found:
             print(
-                f"{source} {event.id} tenant={event.tenant_id} field={event.field_id}"
+                f"{source.value} {event.id} tenant={event.tenant_id} field={event.field_id}"
                 f" ingested_at={event.ingested_at.isoformat()}"
             )
         print(f"presos: {len(found)} (dry-run, nada publicado)")
@@ -102,7 +103,7 @@ def _republish(older_than: int, dry_run: bool) -> int:
     sqs = boto3.client("sqs")
     publisher = EventsPublisher(sqs, sqs.get_queue_url(QueueName=QUEUE_NAME)["QueueUrl"])
     for source, count in republish(found, publisher).items():
-        print(f"{source}: {count}")
+        print(f"{source.value}: {count}")
     return 0
 
 

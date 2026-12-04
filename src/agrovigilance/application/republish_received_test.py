@@ -1,7 +1,9 @@
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from agrovigilance.application.republish_received import find_received, republish
+from agrovigilance.domain.event_message import FieldEventMessage, Source, WeatherMessage
 from agrovigilance.domain.raw_event import RawEvent
 
 AGE = timedelta(minutes=15)
@@ -54,7 +56,8 @@ def test_ca1_ca2_republish_sends_the_thin_message_of_the_ingestion():
 
     counts = republish([("field_events", a), ("open_meteo_events", b)], publisher)
 
-    assert publisher.messages == [
+    assert [type(m) for m in publisher.messages] == [FieldEventMessage, WeatherMessage]
+    assert [json.loads(m.model_dump_json()) for m in publisher.messages] == [
         {"source": "field_events", "event_id": str(a.id), "tenant_id": "t1", "field_id": "f1"},
         {
             "source": "open_meteo_events",
@@ -83,8 +86,8 @@ def _weather(n, tenant="t1", field="f1"):
 def _by_field(messages):
     grouped = {}
     for m in messages:
-        assert m["source"] == "open_meteo_events" and "event_id" not in m
-        grouped.setdefault((m["tenant_id"], m["field_id"]), []).extend(m["event_ids"])
+        assert isinstance(m, WeatherMessage) and m.source is Source.OPEN_METEO_EVENTS
+        grouped.setdefault((m.tenant_id, m.field_id), []).extend(str(i) for i in m.event_ids)
     return grouped
 
 
@@ -112,7 +115,7 @@ def test_ca6_weather_batches_have_at_most_1000_ids_and_lose_none():
 
     counts = republish(found, publisher)
 
-    assert [len(m["event_ids"]) for m in publisher.messages] == [1000, 1000, 500]
+    assert [len(m.event_ids) for m in publisher.messages] == [1000, 1000, 500]
     assert _by_field(publisher.messages) == {("t1", "f1"): [str(e.id) for _, e in found]}
     assert counts["open_meteo_events"] == 2500
 
@@ -122,7 +125,7 @@ def test_ca6_exactly_1000_ids_is_one_message():
 
     republish(_weather(1000), publisher)
 
-    assert [len(m["event_ids"]) for m in publisher.messages] == [1000]
+    assert [len(m.event_ids) for m in publisher.messages] == [1000]
 
 
 def test_ca6_field_events_stay_one_message_per_event():
@@ -131,8 +134,12 @@ def test_ca6_field_events_stay_one_message_per_event():
 
     counts = republish(found, publisher)
 
-    assert publisher.messages == [
+    assert [json.loads(m.model_dump_json()) for m in publisher.messages] == [
         {"source": "field_events", "event_id": str(e.id), "tenant_id": "t1", "field_id": "f1"}
         for _, e in found
     ]
     assert counts == {"field_events": 3, "open_meteo_events": 0}
+
+
+def test_ca4_counts_are_keyed_by_every_source():
+    assert set(republish([], FakePublisher())) == set(Source)

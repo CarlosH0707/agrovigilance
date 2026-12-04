@@ -20,6 +20,9 @@ from scripts.migrate import MIGRATIONS_DIR, migrate
 pytestmark = pytest.mark.integration
 
 
+OLD_TENANT = "5d2f9a10-3b7c-4e61-8f0a-9c1d2e3f4a5b"  # tenant do evento gravado antes da V0011
+
+
 def body(tenant_id, **extra):
     return {
         "tenant_id": tenant_id,
@@ -157,13 +160,13 @@ def test_ca4_event_stored_before_v0011_is_still_duplicate_after_migrating(
             shutil.copy(path, until_v0010 / path.name)
     migrate(db, until_v0010)
 
-    old = body("t-antigo", source_event_id="app-old")
+    old = body(OLD_TENANT, source_event_id="app-old")
     with psycopg.connect(db, autocommit=True) as conn:
         old_id, ingested_at = conn.execute(
             "INSERT INTO raw.field_events (idempotency_key, tenant_id, field_id, occurred_at, payload)"
-            " VALUES ('field_event:app-old', 't-antigo', 'f1', now(), %s::jsonb)"
+            " VALUES ('field_event:app-old', %s, 'f1', now(), %s::jsonb)"
             " RETURNING id, ingested_at",
-            (json.dumps(old),),
+            (OLD_TENANT, json.dumps(old)),
         ).fetchone()
 
     assert migrate(db)[0].startswith("V0011")
