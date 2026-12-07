@@ -1,3 +1,4 @@
+import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -196,3 +197,39 @@ def test_ca8_evaluate_is_none_without_schedule_field_profile_or_coverage():
     assert evaluated(snapshot(), field=replace(FIELD, crop="milho")) is None
     # a espera da véspera é do anti-spam (check), não da avaliação
     assert evaluated(snapshot(scheduled_for=NOW + timedelta(hours=30))) is not None
+
+
+def test_ca9_crop_without_profile_gives_nothing_even_with_a_producer_tolerance():
+    alerts = FakeAlerts()
+    field = replace(FIELD, crop="milho", temperature_tolerable_max_c=35)
+
+    assert evaluate("p1", "f1", FakeSnapshots(snapshot()), FakeFields(field), NOW) is None
+    assert run(snapshot(), alerts, field=field) is None  # não levanta: a mensagem é processada
+    assert alerts.recorded == []
+
+
+def test_ca15_crop_without_profile_logs_a_warning_with_tenant_field_and_crop(caplog):
+    field = replace(FIELD, crop="milho")
+
+    with caplog.at_level(logging.WARNING):
+        result = evaluate("p1", "f1", FakeSnapshots(snapshot()), FakeFields(field), NOW)
+
+    assert result is None
+    [record] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert all(value in record.getMessage() for value in ("p1", "f1", "milho"))
+
+
+def test_ca15_known_crop_logs_no_warning(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert evaluate("p1", "f1", FakeSnapshots(snapshot()), FakeFields(), NOW) is not None
+    assert caplog.records == []
+
+
+def test_ca15_no_warning_without_a_schedule_or_a_field(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert (
+            evaluate("p1", "f1", FakeSnapshots(snapshot(scheduled_for=None)), FakeFields(), NOW)
+            is None
+        )
+        assert evaluate("p1", "f1", FakeSnapshots(snapshot()), FakeFields(None), NOW) is None
+    assert caplog.records == []

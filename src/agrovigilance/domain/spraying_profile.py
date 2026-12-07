@@ -22,7 +22,6 @@ class ApplicationContext:
     producer: str | None = None  # tenant_id: o que o próprio produtor decidiu tolerar
     equipment: Equipment | None = None
     product_class: ProductClass | None = None
-    brand: str | None = None
     product: str | None = None  # ex.: "opera", "priori_xtra"
 
 
@@ -32,8 +31,7 @@ PRECEDENCE = {
     "producer": 1,
     "equipment": 2,
     "product_class": 3,
-    "brand": 4,
-    "product": 5,
+    "product": 4,
 }
 
 
@@ -43,6 +41,10 @@ ALLOWED_VALUES: Mapping[str, frozenset[str]] = {
     "product_class": frozenset(c.value for c in ProductClass),
     "product": frozenset(CATALOG),
 }
+
+
+class UnknownCrop(ValueError):
+    """A cultura não tem perfil base: não há o que avaliar (não é erro de dado a reprocessar)."""
 
 
 class BoundKind(StrEnum):
@@ -254,16 +256,19 @@ ADJUSTMENTS: tuple[ProfileAdjustment, ...] = (
 )
 
 
+def base_profile(crop: str) -> SprayingProfile:
+    try:
+        return BASE_PROFILES[crop]
+    except KeyError:
+        raise UnknownCrop(f"sem perfil de pulverização para a cultura {crop!r}") from None
+
+
 def resolve_profile(
     context: ApplicationContext,
-    base_profiles: dict[str, SprayingProfile] = BASE_PROFILES,
     adjustments: tuple[ProfileAdjustment, ...] = ADJUSTMENTS,
 ) -> SprayingProfile:
     """Perfil base da cultura + ajustes que casam, do mais geral para o mais específico."""
-    try:
-        profile = base_profiles[context.crop]
-    except KeyError:
-        raise ValueError(f"sem perfil de pulverização para a cultura {context.crop!r}") from None
+    profile = base_profile(context.crop)
     matching = [a for a in adjustments if a.applies_to(context)]
     for adjustment in sorted(matching, key=ProfileAdjustment.order):  # empate total: ordem da lista
         profile = replace(profile, **adjustment.changes)
@@ -273,11 +278,13 @@ def resolve_profile(
 def producer_temperature(
     crop: str, producer: str, tolerable_max_c: float | None
 ) -> ProfileAdjustment | None:
-    """Ajuste do produtor vindo do cadastro: até quanto calor ele aceita aplicar (ADR-0024)."""
-    base = BASE_PROFILES.get(crop)
-    if base is None or tolerable_max_c is None:
+    """Ajuste do produtor vindo do cadastro: até quanto calor ele aceita aplicar (ADR-0024).
+
+    Levanta `UnknownCrop` se a cultura não tem perfil base e há tolerância a aplicar.
+    """
+    if tolerable_max_c is None:
         return None
-    current = base.temperature_max_c
+    current = base_profile(crop).temperature_max_c
     if tolerable_max_c > current.ideal:
         heat = replace(current, tolerable=tolerable_max_c, source=PRODUCER_REGISTRY)
     else:  # produtor mais exigente que o perfil: o limite dele vira o ideal

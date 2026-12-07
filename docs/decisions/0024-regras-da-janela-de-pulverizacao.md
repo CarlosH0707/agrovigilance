@@ -1,6 +1,6 @@
 # 0024. Regras da janela de pulverização: perfis por cultura com ajustes e níveis de alerta
 
-- **Status:** aceita (`FIELD_TIMEZONE` e ajuste do produtor passam ao cadastro do [ADR-0026](0026-cadastro-de-produtores-e-talhoes.md))
+- **Status:** aceita (`FIELD_TIMEZONE` e ajuste do produtor passam ao cadastro do [ADR-0026](0026-cadastro-de-produtores-e-talhoes.md); o campo `brand` (marca) saiu do contexto e da precedência dos ajustes por falta de uso, e a cultura sem perfil passou a ser a exceção `UnknownCrop`, tratada num só lugar)
 - **Data:** 2026-11-26
 
 ## Contexto

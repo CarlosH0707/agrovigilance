@@ -1,13 +1,12 @@
 """CHECK do status do raw (V0012, CA3): só os valores de RawStatus entram nas duas tabelas."""
 
-import shutil
-
 import psycopg
 import pytest
 from psycopg import errors
 
 from agrovigilance.domain.raw_event import RawStatus
-from scripts.migrate import MIGRATIONS_DIR, migrate
+from scripts.migrate import migrate
+from tests.integration.migrations_helper import migrate_up_to
 
 pytestmark = pytest.mark.integration
 
@@ -57,15 +56,13 @@ def test_ca3_every_raw_status_is_accepted(db, table):
 
 
 def test_ca3_v0012_applies_over_a_database_with_rows_in_every_status(db, tmp_path):
-    shutil.copytree(MIGRATIONS_DIR, tmp_path, dirs_exist_ok=True)
-    (tmp_path / V0012).unlink(missing_ok=True)
-    assert V0012 not in migrate(db, tmp_path)  # banco no estado anterior
+    assert V0012 not in migrate_up_to(db, 11, tmp_path)  # banco no estado anterior
     with psycopg.connect(db, autocommit=True) as conn:
         for table in TABLES:
             for status in RawStatus:
                 _insert(conn, table, f"k-{status.value}", status.value)
 
-    assert migrate(db) == [V0012]
+    assert migrate(db)[0] == V0012
 
     with psycopg.connect(db, autocommit=True) as conn:
         for table in TABLES:

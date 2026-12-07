@@ -1,6 +1,6 @@
 # 0022. `read.field_snapshot` recalculado por talhão a partir de `core`
 
-- **Status:** aceita (o refresh por mensagem de hora passou a ser um por coleta e talhão, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md))
+- **Status:** aceita (o refresh por mensagem de hora passou a ser um por coleta e talhão, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md); as colunas `last_operation_type` e `last_operation_at` saíram do snapshot na V0013, porque nada as lia e o dado se recalcula do `core`; a Fase 4 pode trazê-las de volta com o caso de uso na mão)
 - **Data:** 2026-11-25
 
 ## Contexto

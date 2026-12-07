@@ -1,6 +1,6 @@
 # 0026. Cadastro de produtores, contatos, propriedades e talhões no banco
 
-- **Status:** aceita (substitui o talhão fixo do `.env` do ADR-0018 e o `FIELD_TIMEZONE` do ADR-0024)
+- **Status:** aceita (substitui o talhão fixo do `.env` do ADR-0018 e o `FIELD_TIMEZONE` do ADR-0024; o fuso da propriedade passou a aceitar só nome IANA exato, com um CHECK a mais na V0014: `BRT`, `UTC+3` ou caixa errada deixam de entrar)
 - **Data:** 2026-11-26
 
 ## Contexto

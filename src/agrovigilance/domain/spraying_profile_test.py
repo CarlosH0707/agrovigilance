@@ -1,4 +1,5 @@
-from dataclasses import replace
+from dataclasses import fields, replace
+from itertools import pairwise
 
 import pytest
 
@@ -12,6 +13,7 @@ from agrovigilance.domain.spraying_profile import (
     BoundKind,
     ProfileAdjustment,
     Severity,
+    UnknownCrop,
     producer_temperature,
     resolve_profile,
 )
@@ -177,7 +179,8 @@ def test_stricter_producer_temperature_becomes_the_ideal():
 
 def test_producer_temperature_needs_a_value_and_a_known_crop():
     assert producer_temperature("cafe", "p1", None) is None
-    assert producer_temperature("milho", "p1", 35) is None
+    with pytest.raises(UnknownCrop):
+        producer_temperature("milho", "p1", 35)
 
 
 def test_producer_temperature_equal_to_the_ideal_has_no_tolerance():
@@ -219,7 +222,7 @@ def test_ca1_non_text_value_in_a_closed_list_field_is_a_value_error(value):
     [{"equipment": e.value} for e in Equipment]
     + [{"product_class": c.value} for c in ProductClass]
     + [{"product": p} for p in CATALOG]
-    + [{"region": "qualquer coisa"}, {"producer": "p-1"}, {"brand": "marca livre"}],
+    + [{"region": "qualquer coisa"}, {"producer": "p-1"}],
 )
 def test_ca1_values_inside_the_lists_and_free_fields_still_build(match):
     ProfileAdjustment(match, {"application_hours": 3})
@@ -257,3 +260,53 @@ def test_ca2_enum_context_resolves_the_same_profile_as_the_text_context():
                 "cafe", product=product_id, product_class=str(product.product_class.value)
             )
         )
+
+
+def test_ca3_application_context_has_no_brand():
+    assert "brand" not in {f.name for f in fields(ApplicationContext)}
+    with pytest.raises(TypeError):
+        ApplicationContext(crop="cafe", brand="marca")
+
+
+def test_ca3_brand_is_not_a_valid_match_field():
+    with pytest.raises(ValueError):
+        ProfileAdjustment({"brand": "marca livre"}, {"application_hours": 3})
+    with pytest.raises(ValueError):
+        ProfileAdjustment({"region": "ES", "brand": "marca livre"}, {"application_hours": 3})
+
+
+def test_ca3_remaining_fields_keep_their_precedence_on_a_tie():
+    # region < producer < equipment < product_class < product, seja qual for a ordem na lista.
+    matches = [
+        {"region": "ES"},
+        {"producer": "p1"},
+        {"equipment": "trator"},
+        {"product_class": "herbicida"},
+        {"product": "opera"},
+    ]
+    context = ApplicationContext(
+        crop="cafe",
+        region="ES",
+        producer="p1",
+        equipment=Equipment.TRACTOR,
+        product_class=ProductClass.HERBICIDE,
+        product="opera",
+    )
+    for lower, higher in pairwise(matches):
+        pair = (
+            ProfileAdjustment(lower, {"application_hours": 1}),
+            ProfileAdjustment(higher, {"application_hours": 2}),
+        )
+        for adjustments in (pair, pair[::-1]):
+            assert resolve_profile(context, adjustments=adjustments).application_hours == 2
+
+
+def test_ca9_unknown_crop_raises_unknown_crop_a_value_error():
+    assert issubclass(UnknownCrop, ValueError)
+    with pytest.raises(UnknownCrop, match="soja"):
+        resolve_profile(ApplicationContext(crop="soja"))
+
+
+def test_ca9_producer_temperature_just_above_the_ideal_widens_the_tolerable_heat():
+    heat = producer_temperature("cafe", "p1", 31).changes["temperature_max_c"]
+    assert (heat.ideal, heat.tolerable) == (30, 31)
