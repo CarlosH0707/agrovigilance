@@ -46,7 +46,7 @@ Ritmo: **45–60 min por semana** (quartas). Cada item cabe em uma sessão. Uma 
 - [ ] `ConsoleChannel`
 - [ ] Texto do alerta por template, sem LLM (ADR-0020)
 
-## Fase 3.5 — Endurecimento (antes do `ConsoleChannel`)
+## Fase 3.5 — Endurecimento ✅ feita (antes do `ConsoleChannel`)
 
 Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutação com mutmut: 91% dos mutantes mortos). Nenhum dado corrompido hoje, mas há testes que não pegam bug real na lógica arriscada e três bugs latentes (itens 5, 6 e 7). A regra é **estrutura em vez de prosa**: cada regra que hoje só está escrita vira lint, tipo ou teste que falha sozinho.
 
@@ -67,7 +67,7 @@ Vem da revisão do estado atual de 2026-11-29 (5 revisores automáticos, mutaç�
    - [x] ADR e correção ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)): a coleta vira uma mensagem por talhão; o worker grava a coleta inteira no core numa transação e avalia o alerta uma vez. Os `xfail` saíram
 10. [x] Verificador de tipos (pyright) em `src` e `scripts` ([ADR-0035](docs/decisions/0035-pyright-como-quarto-gate.md)): 32 erros zerados, modo `standard`, testes fora
 11. [x] Tipos do domínio: enums nos ajustes do perfil, status do raw com CHECK (V0012), tipo único da mensagem da fila; `tenant_id` só como UUID canônico na entrada ([ADR-0036](docs/decisions/0036-tenant-id-canonico-na-entrada.md))
-12. [ ] Limpeza: tirar `last_operation_type`/`last_operation_at` do snapshot e `brand` do contexto (sem uso; nota de status nos ADR-0022 e ADR-0024), juntar o SELECT duplicado dos talhões, pôr o `ARCHITECTURE.md` em dia
+12. [x] Limpeza: `last_operation_type`/`last_operation_at` saíram do snapshot (V0013) e `brand` do contexto (nota de status nos ADR-0022 e ADR-0024); os dois SELECTs de talhão ficaram como estavam, agora com teste de integração; saíram `Fields.exists` (o worker usa `get`), a checagem repetida de cultura sem perfil (`UnknownCrop`, num lugar só) e dois testes redundantes de `products_test.py`; `ARCHITECTURE.md` em dia; de jardinagem também entraram o CHECK do fuso IANA da propriedade (V0014), um helper de migrations nos testes de integração, um teste contra drift do `ARCHITECTURE.md`, um aviso no log para cultura sem perfil e a receita do QA sem `last_operation_*`
 
 ## Fase 4 — WhatsApp e cotações
 
