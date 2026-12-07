@@ -13,7 +13,6 @@ from agrovigilance.infrastructure.database.sql import read_query
 
 QUERIES = Path(__file__).parent / "queries"
 LIST_ALL = read_query(QUERIES / "list_all.sql")
-EXISTS = read_query(QUERIES / "exists.sql")
 GET = read_query(QUERIES / "get.sql")
 
 
@@ -33,14 +32,6 @@ class FieldRepository:
         with self.conn.cursor(row_factory=kwargs_row(_field)) as cur:
             row = cur.execute(GET, {"producer_id": producer_id, "field_id": field_id}).fetchone()
         return row
-
-    def exists(self, tenant_id: str, field_id: str) -> bool:
-        producer_id = _producer_id(tenant_id)
-        if producer_id is None:
-            return False
-        params = {"producer_id": producer_id, "field_id": field_id}
-        [(found,)] = self.conn.execute(EXISTS, params).fetchall()
-        return found
 
 
 def _producer_id(tenant_id: str) -> UUID | None:

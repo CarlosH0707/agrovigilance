@@ -1,6 +1,6 @@
 # Arquitetura
 
-> Estado: **Fase 2 concluída.** Fase 1 concluída (raw, fila + DLQ, webhook e poller idempotentes). Na Fase 2: formato canônico em `core` (migrations V0004–V0005, ADR-0019), worker em loop com long polling (ADR-0021) e `read.field_snapshot` recalculado por talhão (V0006, ADR-0022); DLQ e redrive testados de ponta a ponta (ADR-0023). Decisões fechadas estão em [`docs/decisions/`](docs/decisions/).
+> Estado: **Fase 3 pausada no `ConsoleChannel`; Fase 3.5 (endurecimento) feita.** Fases 1 e 2 concluídas (raw, fila + DLQ, webhook e poller idempotentes; formato canônico em `core`, worker em loop e `read.field_snapshot` recalculado por talhão). Na Fase 3 já estão as regras da janela de pulverização, o cadastro, o anti-spam e a gravação do alerta em `core.alerts`; faltam o `ConsoleChannel` e o texto do alerta por template. Decisões fechadas estão em [`docs/decisions/`](docs/decisions/).
 
 ## Visão geral
 
@@ -32,24 +32,31 @@ Na Fase 4, a mensagem do WhatsApp em texto livre passa por um LLM que extrai o a
 | **Fila + DLQ** | Desacopla ingestão de processamento; mensagens com falha vão para a DLQ após 3 tentativas; criadas por `scripts/create_queues.py` ([ADR-0015](docs/decisions/0015-filas-criadas-por-script-e-testadas-no-floci.md)) | 1 |
 | **Workers** | Consomem a fila, normalizam o evento (canonical payload) em `core` e atualizam o read model | 2 |
 | **`read.field_snapshot`** | Read model (CQRS): estado consolidado e atual de cada talhão | 2 |
-| **Harness** | Regras determinísticas e anti-spam que decidem se vale alertar, antes de qualquer LLM | 3 |
-| **Alerta por template** | Texto do alerta montado com os dados do snapshot, sem LLM ([ADR-0020](docs/decisions/0020-llm-na-entrada-e-nao-no-alerta.md)) | 3 |
+| **Harness** | Regras determinísticas e anti-spam que decidem se vale alertar, antes de qualquer LLM (feito; grava o alerta em `core.alerts`) | 3 |
+| **Alerta por template** | (pendente) Texto do alerta montado com os dados do snapshot, sem LLM ([ADR-0020](docs/decisions/0020-llm-na-entrada-e-nao-no-alerta.md)) | 3 |
 | **Agente LLM** | Interpreta o apontamento em texto livre do WhatsApp (saída Pydantic), pergunta o que faltar e responde perguntas com uma consulta ao snapshot; evals com mensagens reais | 4 |
-| **Canal** | Adaptador de saída: `ConsoleChannel` primeiro, `WhatsAppChannel` depois | 3–4 |
+| **Canal** | (pendente) Adaptador de saída: `ConsoleChannel` primeiro, `WhatsAppChannel` depois | 3–4 |
 
 ## Organização do código
 
 Camadas dentro de `src/agrovigilance/` ([ADR-0017](docs/decisions/0017-camadas-dentro-do-pacote.md)):
 
 ```
-domain/          regras puras (FieldEvent, WeatherReading, idempotency_key; canônicos WeatherForecast e FieldOperation; RawEvent)
-application/     casos de uso + portas (ingest_field_event: EventStore, Publisher; ingest_weather: WeatherStore;
-                 process_event: RawEvents, CanonicalStore, Snapshot)
+domain/          regras puras: field_event, weather_reading (entrada), event_message (mensagem da fila),
+                 raw_event (linha do raw), weather_forecast e field_operation (canônicos), field (talhão cadastrado),
+                 products (catálogo), spraying_profile (perfis e ajustes), spraying_window (avaliação da janela),
+                 alert_policy (anti-spam)
+application/     casos de uso + portas: ingest_field_event (EventStore, Publisher), ingest_weather (WeatherStore,
+                 ForecastSource), process_event (RawEvents, CanonicalStore, ForecastStore, Snapshot),
+                 check_spraying_alert (Snapshots, Fields, Alerts), republish_received (ReceivedEvents)
 infrastructure/  adaptadores
-  database/      connection.py + <schema>/<tabela>/{repository.py, queries/*.sql}
-  queues/        <fila>/publisher.py e consumer.py
+  database/      connection.py, sql.py + <schema>/<tabela>/{repository.py, queries/*.sql}:
+                 raw/{field_events, open_meteo_events}, core/{weather_forecasts, field_operations, fields,
+                 alerts, alert_violations}, read/field_snapshot
+  queues/        events/{publisher.py, consumer.py}
   open_meteo/    client.py (busca + quebra em uma leitura por hora)
 entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), worker.py (loop na fila)
+scripts/         (fora do pacote) migrate.py, create_queues.py, redrive_dlq.py, agv.py (CLI do projeto)
 ```
 
 ## Fluxo de ingestão (Fase 1)
@@ -77,7 +84,7 @@ Por que assim: [ADR-0002](docs/decisions/0002-idempotencia-na-ingestao.md), [ADR
 O worker ([ADR-0021](docs/decisions/0021-worker-em-loop-com-long-polling.md)) roda em loop: `uv run --env-file .env python -m agrovigilance.entrypoints.worker`.
 
 1. Long polling na fila (até 10 mensagens, espera de até 20 s).
-2. Valida a mensagem (`source` + `event_id`, ou `event_ids` no clima) e lê as linhas do raw. Mensagem de clima é uma coleta inteira: as horas entram no core numa transação (tudo ou nada) e o snapshot e o alerta rodam uma vez por talhão ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)). Apontamento de talhão não cadastrado em `core.fields` vira `rejected` ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)).
+2. Valida a mensagem (`source` + `event_id`, ou `event_ids` no clima) e lê as linhas do raw. Mensagem de clima é uma coleta inteira: as horas entram no core numa transação (tudo ou nada) e o snapshot e o alerta rodam uma vez por talhão ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)). Apontamento de talhão não cadastrado em `core.fields` (ou de outro produtor, ou com `tenant_id` que não é UUID) vira `rejected` ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)).
 3. Converte para o formato canônico e grava em `core` com `ON CONFLICT (raw_event_id) DO NOTHING`.
 4. Recalcula a linha do talhão em `read.field_snapshot` a partir de `core` ([ADR-0022](docs/decisions/0022-field-snapshot-recalculado-por-talhao.md)).
    Em seguida avalia a pulverização agendada (perfil da cultura + ajustes de região, produtor, produto e equipamento) e passa o resultado pelo anti-spam: o primeiro alerta só na véspera (≤ 24 h), depois só quando o nível muda, com 4 h de intervalo mínimo, exceto se piorar. O alerta é gravado em `core.alerts` com os motivos em `core.alert_violations`; o envio é do canal ([ADR-0028](docs/decisions/0028-anti-spam-de-alertas.md)).
@@ -130,7 +137,7 @@ producers (id = tenant_id) ─┬─ producer_contacts (phone UNIQUE, E.164)
                             └─ farms (region, timezone) ── fields (field_id, crop, area_ha, lat/lon)
 ```
 
-Sem API: as linhas entram à mão, com SQL fora do git. O `tenant_id` das outras tabelas é o UUID do produtor.
+Sem API: as linhas entram à mão, com SQL fora do git. O `tenant_id` das outras tabelas é o UUID do produtor. O fuso da propriedade só aceita nome IANA exato (`core.is_iana_timezone`, V0014): abreviação como `BRT`, deslocamento como `UTC+3` ou caixa errada são recusados no banco.
 
 ### `read.field_snapshot` (Fase 2)
 
@@ -141,12 +148,11 @@ Uma linha por `(tenant_id, field_id)` com o último estado consolidado ([ADR-002
 | `forecast` | JSONB | próximas horas, ordenadas; por hora, a coleta de maior `fetched_at` |
 | `scheduled_spraying_for` | timestamptz | último agendamento sem conclusão apontada depois dele |
 | `scheduled_product`, `scheduled_product_class`, `scheduled_equipment` | text | produto, classe e equipamento desse agendamento (vazios se não informados) |
-| `last_operation_type`, `last_operation_at` | text, timestamptz | apontamento mais recente |
 | `updated_at` | timestamptz | último refresh |
 
 ## Domínio: regras do MVP
 
-- **Janela de pulverização** ([ADR-0024](docs/decisions/0024-regras-da-janela-de-pulverizacao.md)): `domain/spraying_profile.py` guarda os limites por cultura (perfil base) e ajustes por contexto (região, produtor, equipamento, classe de produto, marca, produto), cada limite com motivo e fonte. `domain/spraying_window.py` avalia a sessão agendada (2 h + 6 h sem chuva depois, ou o que a bula do produto pedir; vento convertido para 2 m pela FAO-56) e devolve o nível:
+- **Janela de pulverização** ([ADR-0024](docs/decisions/0024-regras-da-janela-de-pulverizacao.md)): `domain/spraying_profile.py` guarda os limites por cultura (perfil base) e ajustes por contexto (região, produtor, equipamento, classe de produto, produto), cada limite com motivo e fonte. `domain/spraying_window.py` avalia a sessão agendada (2 h + 6 h sem chuva depois, ou o que a bula do produto pedir; vento convertido para 2 m pela FAO-56) e devolve o nível:
 
   | Nível | Quando |
   |---|---|

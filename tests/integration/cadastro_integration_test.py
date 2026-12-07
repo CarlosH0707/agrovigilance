@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 
+from agrovigilance.domain.field import Field
 from agrovigilance.infrastructure.database.core.fields.repository import FieldRepository
 from scripts.migrate import migrate
 
@@ -111,3 +112,85 @@ def test_list_all_brings_farm_data_and_the_producer_tolerance_for_the_crop(conn)
     assert (mine.region, mine.timezone) == ("ES", ZoneInfo("America/Sao_Paulo"))
     assert mine.temperature_tolerable_max_c == 35  # a do café, não a do milho
     assert fields[str(other)].temperature_tolerable_max_c is None
+
+
+def tolerance(conn, producer_id, crop, max_c):
+    conn.execute(
+        "INSERT INTO core.producer_crops (producer_id, crop, temperature_tolerable_max_c)"
+        " VALUES (%s, %s, %s)",
+        (producer_id, crop, max_c),
+    )
+
+
+def test_ca4_get_returns_the_complete_field(conn):
+    p = producer(conn)
+    farm(conn, p, timezone="America/Manaus", region="AM")  # outra propriedade do produtor
+    field(conn, p, farm(conn, p, timezone="America/Cuiaba", region="MT"), "talhao-1", -12.5)
+    # Antes da do café de propósito: sem o filtro de cultura, o fetchone pegaria esta linha.
+    tolerance(conn, p, "algodao", 32)
+    tolerance(conn, p, "cafe", 35)
+
+    assert FieldRepository(conn).get(str(p), "talhao-1") == Field(
+        producer_id=str(p),
+        field_id="talhao-1",
+        name="Café",
+        crop="cafe",
+        area_ha=36,
+        latitude=-12.5,
+        longitude=-40.0,
+        region="MT",
+        timezone=ZoneInfo("America/Cuiaba"),
+        temperature_tolerable_max_c=35,
+    )
+
+
+def test_ca4_list_all_returns_the_complete_fields(conn):
+    p = producer(conn)
+    farm(conn, p, timezone="America/Manaus", region="AM")  # outra propriedade do produtor
+    field(conn, p, farm(conn, p, region="MG"), "talhao-1", -20.0)
+
+    assert FieldRepository(conn).list_all() == [
+        Field(
+            producer_id=str(p),
+            field_id="talhao-1",
+            name="Café",
+            crop="cafe",
+            area_ha=36,
+            latitude=-20.0,
+            longitude=-40.0,
+            region="MG",
+            timezone=ZoneInfo("America/Sao_Paulo"),
+            temperature_tolerable_max_c=None,
+        )
+    ]
+
+
+def test_ca4_get_equals_its_item_in_list_all_and_list_all_is_ordered(conn):
+    producers = [producer(conn, f"P{i}") for i in range(3)]
+    for p in producers:
+        f = farm(conn, p)
+        for field_id in ("c", "a", "b"):  # fora de ordem de propósito
+            field(conn, p, f, field_id)
+    tolerance(conn, producers[0], "cafe", 34)
+
+    repo = FieldRepository(conn)
+    fields = repo.list_all()
+
+    assert [(f.producer_id, f.field_id) for f in fields] == sorted(
+        (str(p), field_id) for p in producers for field_id in "abc"
+    )
+    assert len(fields) == 9
+    for item in fields:
+        assert repo.get(item.producer_id, item.field_id) == item
+    assert {f.temperature_tolerable_max_c for f in fields} == {34, None}
+
+
+def test_ca4_get_is_none_for_unknown_field_other_producer_and_non_uuid_tenant(conn):
+    mine, theirs = producer(conn), producer(conn)
+    field(conn, mine, farm(conn, mine), "cafe")
+    repo = FieldRepository(conn)
+
+    assert repo.get(str(mine), "cafe") is not None
+    assert repo.get(str(mine), "nao-existe") is None
+    assert repo.get(str(theirs), "cafe") is None  # existe, mas é de outro produtor
+    assert repo.get("t1", "cafe") is None  # tenant que nem é UUID

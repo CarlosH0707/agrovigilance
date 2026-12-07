@@ -4,6 +4,7 @@ anti-spam (ADR-0028). Só registra; o envio é do canal.
 Reentrega é inofensiva: a mesma avaliação dá o mesmo nível do último alerta e nada é gravado.
 """
 
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from typing import Protocol
@@ -12,12 +13,14 @@ from agrovigilance.domain.alert_policy import LastAlert, should_alert
 from agrovigilance.domain.field import Field
 from agrovigilance.domain.spraying_profile import (
     ADJUSTMENTS,
-    BASE_PROFILES,
     ApplicationContext,
+    UnknownCrop,
     producer_temperature,
     resolve_profile,
 )
 from agrovigilance.domain.spraying_window import Assessment, SprayingSnapshot, assess
+
+log = logging.getLogger(__name__)
 
 
 class Snapshots(Protocol):
@@ -53,7 +56,7 @@ def evaluate(
     if snapshot is None or snapshot.scheduled_for is None:
         return None
     field = fields.get(tenant_id, field_id)
-    if field is None or field.crop not in BASE_PROFILES:  # sem perfil: nada a dizer, sem DLQ
+    if field is None:
         return None
 
     context = ApplicationContext(
@@ -64,9 +67,13 @@ def evaluate(
         product_class=snapshot.product_class,
         product=snapshot.product,
     )
-    producer = producer_temperature(field.crop, tenant_id, field.temperature_tolerable_max_c)
-    adjustments = ADJUSTMENTS if producer is None else (*ADJUSTMENTS, producer)
-    profile = resolve_profile(context, adjustments=adjustments)
+    try:
+        producer = producer_temperature(field.crop, tenant_id, field.temperature_tolerable_max_c)
+        adjustments = ADJUSTMENTS if producer is None else (*ADJUSTMENTS, producer)
+        profile = resolve_profile(context, adjustments=adjustments)
+    except UnknownCrop:  # sem perfil: nada a dizer, sem DLQ
+        log.warning("talhão %s/%s sem perfil para a cultura %r", tenant_id, field_id, field.crop)
+        return None
     return assess(snapshot.scheduled_for, snapshot.forecast, profile, now, field.timezone)
 
 

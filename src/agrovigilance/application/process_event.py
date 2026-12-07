@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 from uuid import UUID
 
+from agrovigilance.application.check_spraying_alert import Fields
 from agrovigilance.domain import field_operation, weather_forecast
 from agrovigilance.domain.event_message import Source, WeatherMessage, parse
 from agrovigilance.domain.raw_event import RawEvent, RawStatus
@@ -28,12 +29,6 @@ class CanonicalStore[T](Protocol):
 class ForecastStore[T](Protocol):
     def insert_all(self, items: Sequence[T]) -> None:
         """Grava todos ou nenhum; repetir não faz nada."""
-
-
-class Fields(Protocol):
-    def exists(self, tenant_id: str, field_id: str) -> bool:
-        """O talhão está cadastrado para esse produtor (ADR-0026)."""
-        ...
 
 
 class Snapshot(Protocol):
@@ -93,7 +88,7 @@ def process_field_operation(
     check_alert: CheckAlert,
 ) -> RawStatus:
     row = _load(raw, event_id)
-    if not fields.exists(row.tenant_id, row.field_id):
+    if fields.get(row.tenant_id, row.field_id) is None:
         # Talhão que não existe não passa a existir tentando de novo (ADR-0027).
         raw.set_status(event_id, RawStatus.REJECTED)
         return RawStatus.REJECTED

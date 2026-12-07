@@ -77,8 +77,9 @@ class FakeFields:
     def __init__(self, *registered):
         self.registered = set(registered) or {("t1", "f1")}
 
-    def exists(self, tenant_id, field_id):
-        return (tenant_id, field_id) in self.registered
+    def get(self, tenant_id, field_id):
+        # Só `get` (ADR-0026): o caso de uso não tem outra porta para perguntar do talhão.
+        return object() if (tenant_id, field_id) in self.registered else None
 
 
 def only_id(raw):
@@ -248,6 +249,45 @@ def test_operation_for_an_unregistered_field_is_rejected():
     assert raw.status[event_id] == "rejected"
     assert core.items == {}
     assert snapshot.refreshed == []
+
+
+@pytest.mark.parametrize(
+    ("tenant_id", "field_id", "registered"),
+    [
+        ("t1", "f1", ("t2", "f1")),  # talhão de outro produtor
+        ("nao-e-uuid", "f1", ("t1", "f1")),  # tenant que não está no cadastro
+        ("t1", "f1", ("t1", "f9")),  # talhão não cadastrado
+    ],
+)
+def test_ca8_unregistered_field_operation_is_rejected_without_core_or_error(
+    tenant_id, field_id, registered
+):
+    raw, core, snapshot = FakeRaw({"type": "pulverizacao_concluida"}), FakeCore(), FakeSnapshot()
+    event_id = only_id(raw)
+    raw.rows[event_id] = RawEvent(
+        event_id, tenant_id, field_id, NOW, NOW, {"type": "pulverizacao_concluida"}
+    )
+
+    status = process_field_operation(
+        event_id, raw, core, snapshot, FakeFields(registered), snapshot.check_alert
+    )
+
+    assert status == RawStatus.REJECTED  # devolve, não levanta: sem DLQ
+    assert raw.status == {event_id: RawStatus.REJECTED}
+    assert core.items == {}
+    assert snapshot.refreshed == snapshot.checked == []
+
+
+def test_ca8_registered_field_operation_is_processed_through_get():
+    raw, core, snapshot = FakeRaw({"type": "pulverizacao_concluida"}), FakeCore(), FakeSnapshot()
+    event_id = only_id(raw)
+
+    status = process_field_operation(
+        event_id, raw, core, snapshot, FakeFields(("t1", "f1")), snapshot.check_alert
+    )
+
+    assert status == RawStatus.PROCESSED
+    assert list(core.items) == [event_id]
 
 
 class Spy:

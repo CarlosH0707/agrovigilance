@@ -8,6 +8,7 @@ import pytest
 from agrovigilance.domain.field_operation import Equipment
 from agrovigilance.domain.products import ProductClass
 from agrovigilance.infrastructure.database.read.field_snapshot.repository import (
+    REFRESH,
     FieldSnapshotRepository,
 )
 from scripts.migrate import migrate
@@ -17,7 +18,8 @@ pytestmark = pytest.mark.integration
 NOW = datetime.now(UTC)
 NEXT_HOUR = NOW.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
 SNAPSHOT = """
-    SELECT forecast, scheduled_spraying_for, last_operation_type, last_operation_at
+    SELECT forecast, scheduled_spraying_for, scheduled_product, scheduled_product_class,
+           scheduled_equipment, updated_at
     FROM read.field_snapshot WHERE tenant_id = 't1' AND field_id = 'f1'
 """
 
@@ -82,17 +84,19 @@ def test_refresh_twice_keeps_one_identical_row(conn):
     add_operation(conn, "pulverizacao_concluida", NOW)
 
     first = refresh(conn)
-    assert refresh(conn) == first
+    again = refresh(conn)
+    assert again[:-1] == first[:-1]
+    assert again[-1] > first[-1]  # updated_at é do último recálculo
     assert conn.execute("SELECT count(*) FROM read.field_snapshot").fetchone() == (1,)
 
 
 def test_schedule_stays_open_until_a_later_completion(conn):
     when = NEXT_HOUR + timedelta(hours=5)
     add_operation(conn, "pulverizacao_agendada", NOW - timedelta(hours=2), when)
-    assert refresh(conn)[1:] == (when, "pulverizacao_agendada", NOW - timedelta(hours=2))
+    assert refresh(conn)[1] == when
 
     add_operation(conn, "pulverizacao_concluida", NOW)
-    assert refresh(conn)[1:] == (None, "pulverizacao_concluida", NOW)
+    assert refresh(conn)[1] is None
 
 
 def test_completion_before_the_schedule_does_not_close_it(conn):
@@ -103,7 +107,9 @@ def test_completion_before_the_schedule_does_not_close_it(conn):
 
 
 def test_field_without_data_gets_an_empty_row(conn):
-    assert refresh(conn) == ([], None, None, None)
+    *content, updated_at = refresh(conn)
+    assert content == [[], None, None, None, None]
+    assert updated_at is not None
 
 
 def test_open_schedule_carries_its_product_and_equipment(conn):
@@ -163,3 +169,29 @@ def test_ca2_snapshot_get_without_schedule_has_no_equipment_nor_class(conn):
 
     assert snapshot is not None
     assert (snapshot.equipment, snapshot.product_class) == (None, None)
+
+
+def test_ca2_refresh_writes_the_columns_that_stay_for_the_same_core(conn):
+    when = NEXT_HOUR + timedelta(hours=5)
+    add_forecast(conn, NEXT_HOUR, NOW, wind=5.0)
+    conn.execute(
+        "INSERT INTO core.field_operations (raw_event_id, tenant_id, field_id, type,"
+        " occurred_at, scheduled_for, product, product_class, equipment)"
+        " VALUES (%s, 't1', 'f1', 'pulverizacao_agendada', %s, %s, 'opera', 'fungicida', 'trator')",
+        (raw_id(conn, "field_events"), NOW, when),
+    )
+
+    forecast, scheduled_for, product, product_class, equipment, updated_at = refresh(conn)
+
+    assert [h["wind_speed_kmh"] for h in forecast] == [5.0]
+    assert (scheduled_for, product, product_class, equipment) == (
+        when,
+        "opera",
+        "fungicida",
+        "trator",
+    )
+    assert updated_at is not None
+
+
+def test_ca2_refresh_sql_no_longer_reads_the_last_operation():
+    assert "last_operation" not in REFRESH
