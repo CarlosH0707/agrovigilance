@@ -35,7 +35,7 @@ Ritmo: **45–60 min por semana** (quartas). Cada item cabe em uma sessão. Uma 
 - [x] `field_snapshot` por talhão, recalculado a partir de `core` (ADR-0022)
 - [x] Teste de DLQ e redrive, com redrive nativo por script (ADR-0023)
 
-## Fase 3 — Harness e alertas ⏸️ pausada no `ConsoleChannel` até a Fase 3.5
+## Fase 3 — Harness e alertas ✅ feita
 
 **Pronto quando:** a regra de janela de pulverização gera um alerta no console, sem repetir o mesmo alerta dentro da janela de anti-spam.
 
@@ -43,8 +43,8 @@ Ritmo: **45–60 min por semana** (quartas). Cada item cabe em uma sessão. Uma 
 - [x] Cadastro de produtores, contatos, propriedades e talhões; poller lê os talhões do banco (ADR-0026)
 - [x] Produto e equipamento no agendamento, com catálogo de produtos; talhão não cadastrado é recusado (ADR-0027)
 - [x] Anti-spam de alertas: primeiro na véspera, depois só se o nível mudar, intervalo mínimo de 4 h salvo piora (ADR-0028)
-- [ ] `ConsoleChannel`
-- [ ] Texto do alerta por template, sem LLM (ADR-0020)
+- [x] `ConsoleChannel` e notifier com `LISTEN/NOTIFY` + varredura, silêncio 21h–6h (ADR-0037)
+- [x] Texto do alerta por template, sem LLM (ADR-0020)
 
 ## Fase 3.5 — Endurecimento ✅ feita (antes do `ConsoleChannel`)
 
