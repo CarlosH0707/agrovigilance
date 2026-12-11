@@ -1,6 +1,6 @@
 # Arquitetura
 
-> Estado: **Fase 3 pausada no `ConsoleChannel`; Fase 3.5 (endurecimento) feita.** Fases 1 e 2 concluídas (raw, fila + DLQ, webhook e poller idempotentes; formato canônico em `core`, worker em loop e `read.field_snapshot` recalculado por talhão). Na Fase 3 já estão as regras da janela de pulverização, o cadastro, o anti-spam e a gravação do alerta em `core.alerts`; faltam o `ConsoleChannel` e o texto do alerta por template. Decisões fechadas estão em [`docs/decisions/`](docs/decisions/).
+> Estado: **Fase 3 feita; Fase 3.5 (endurecimento) feita.** Fases 1 e 2 concluídas (raw, fila + DLQ, webhook e poller idempotentes; formato canônico em `core`, worker em loop e `read.field_snapshot` recalculado por talhão). Na Fase 3 já estão as regras da janela de pulverização, o cadastro, o anti-spam e a gravação do alerta em `core.alerts`; o notifier envia os alertas pelo `ConsoleChannel` com texto por template ([ADR-0037](docs/decisions/0037-envio-de-alertas-pelo-notifier.md)). Decisões fechadas estão em [`docs/decisions/`](docs/decisions/).
 
 ## Visão geral
 
@@ -33,9 +33,9 @@ Na Fase 4, a mensagem do WhatsApp em texto livre passa por um LLM que extrai o a
 | **Workers** | Consomem a fila, normalizam o evento (canonical payload) em `core` e atualizam o read model | 2 |
 | **`read.field_snapshot`** | Read model (CQRS): estado consolidado e atual de cada talhão | 2 |
 | **Harness** | Regras determinísticas e anti-spam que decidem se vale alertar, antes de qualquer LLM (feito; grava o alerta em `core.alerts`) | 3 |
-| **Alerta por template** | (pendente) Texto do alerta montado com os dados do snapshot, sem LLM ([ADR-0020](docs/decisions/0020-llm-na-entrada-e-nao-no-alerta.md)) | 3 |
+| **Alerta por template** | (feito) Texto do alerta montado com os dados do snapshot, sem LLM ([ADR-0020](docs/decisions/0020-llm-na-entrada-e-nao-no-alerta.md)) | 3 |
 | **Agente LLM** | Interpreta o apontamento em texto livre do WhatsApp (saída Pydantic), pergunta o que faltar e responde perguntas com uma consulta ao snapshot; evals com mensagens reais | 4 |
-| **Canal** | (pendente) Adaptador de saída: `ConsoleChannel` primeiro, `WhatsAppChannel` depois | 3–4 |
+| **Canal** | `ConsoleChannel` (feito, [ADR-0037](docs/decisions/0037-envio-de-alertas-pelo-notifier.md)); `WhatsAppChannel` depois | 3–4 |
 
 ## Organização do código
 
@@ -45,17 +45,20 @@ Camadas dentro de `src/agrovigilance/` ([ADR-0017](docs/decisions/0017-camadas-d
 domain/          regras puras: field_event, weather_reading (entrada), event_message (mensagem da fila),
                  raw_event (linha do raw), weather_forecast e field_operation (canônicos), field (talhão cadastrado),
                  products (catálogo), spraying_profile (perfis e ajustes), spraying_window (avaliação da janela),
-                 alert_policy (anti-spam)
+                 alert_policy (anti-spam), alert_delivery (silêncio e quem sai), alert_text (template do texto)
 application/     casos de uso + portas: ingest_field_event (EventStore, Publisher), ingest_weather (WeatherStore,
                  ForecastSource), process_event (RawEvents, CanonicalStore, ForecastStore, Snapshot),
-                 check_spraying_alert (Snapshots, Fields, Alerts), republish_received (ReceivedEvents)
+                 check_spraying_alert (Snapshots, Fields, Alerts), republish_received (ReceivedEvents),
+                 send_alerts (PendingAlerts, Contacts, Channel)
 infrastructure/  adaptadores
   database/      connection.py, sql.py + <schema>/<tabela>/{repository.py, queries/*.sql}:
                  raw/{field_events, open_meteo_events}, core/{weather_forecasts, field_operations, fields,
-                 alerts, alert_violations}, read/field_snapshot
+                 alerts, alert_violations, producer_contacts}, read/field_snapshot
   queues/        events/{publisher.py, consumer.py}
   open_meteo/    client.py (busca + quebra em uma leitura por hora)
-entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), worker.py (loop na fila)
+  channels/      console.py (ConsoleChannel; WhatsApp vem na Fase 4)
+entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), worker.py (loop na fila),
+                 notifier.py (envia os alertas)
 scripts/         (fora do pacote) migrate.py, create_queues.py, redrive_dlq.py, agv.py (CLI do projeto)
 ```
 
@@ -87,11 +90,15 @@ O worker ([ADR-0021](docs/decisions/0021-worker-em-loop-com-long-polling.md)) ro
 2. Valida a mensagem (`source` + `event_id`, ou `event_ids` no clima) e lê as linhas do raw. Mensagem de clima é uma coleta inteira: as horas entram no core numa transação (tudo ou nada) e o snapshot e o alerta rodam uma vez por talhão ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md)). Apontamento de talhão não cadastrado em `core.fields` (ou de outro produtor, ou com `tenant_id` que não é UUID) vira `rejected` ([ADR-0027](docs/decisions/0027-produto-e-equipamento-no-agendamento.md)).
 3. Converte para o formato canônico e grava em `core` com `ON CONFLICT (raw_event_id) DO NOTHING`.
 4. Recalcula a linha do talhão em `read.field_snapshot` a partir de `core` ([ADR-0022](docs/decisions/0022-field-snapshot-recalculado-por-talhao.md)).
-   Em seguida avalia a pulverização agendada (perfil da cultura + ajustes de região, produtor, produto e equipamento) e passa o resultado pelo anti-spam: o primeiro alerta só na véspera (≤ 24 h), depois só quando o nível muda, com 4 h de intervalo mínimo, exceto se piorar. O alerta é gravado em `core.alerts` com os motivos em `core.alert_violations`; o envio é do canal ([ADR-0028](docs/decisions/0028-anti-spam-de-alertas.md)).
+   Em seguida avalia a pulverização agendada (perfil da cultura + ajustes de região, produtor, produto e equipamento) e passa o resultado pelo anti-spam: o primeiro alerta só na véspera (≤ 24 h), depois só quando o nível muda, com 4 h de intervalo mínimo, exceto se piorar. O alerta é gravado em `core.alerts` com os motivos em `core.alert_violations`; o envio é do notifier ([ADR-0028](docs/decisions/0028-anti-spam-de-alertas.md)). No mesmo commit do alerta o worker manda `pg_notify('core_alerts', id)`.
 5. Marca o raw como `processed` (ou `rejected`, se o apontamento for inválido) e **só então** apaga a mensagem.
 6. Erro inesperado: não apaga. A mensagem volta após o visibility timeout e, no 3º recebimento, vai para a DLQ. Se o erro for de infraestrutura (banco fora), o worker registra, espera 5 s e segue.
 7. Corrigida a causa, `uv run --env-file .env python scripts/redrive_dlq.py` devolve as mensagens da DLQ para a fila de origem ([ADR-0023](docs/decisions/0023-redrive-nativo-da-dlq.md)); antes, `agv.py dlq peek` mostra a contagem e uma amostra sem mexer na DLQ.
 8. Evento gravado no raw cuja publicação falhou fica `received`: depois do redrive, `uv run --env-file .env python scripts/agv.py raw republish --dry-run` lista e sem `--dry-run` republica os mais velhos que 15 min; o clima sai agrupado por talhão em `event_ids`, lotes de até 1000 ([ADR-0034](docs/decisions/0034-coleta-da-open-meteo-como-unidade-de-trabalho.md), [ADR-0033](docs/decisions/0033-cli-do-projeto-e-varredura-de-eventos-presos.md)).
+
+## Envio de alertas (Fase 3, [ADR-0037](docs/decisions/0037-envio-de-alertas-pelo-notifier.md))
+
+Processo à parte do worker: `uv run --env-file .env python -m agrovigilance.entrypoints.notifier`. Faz `LISTEN core_alerts`, uma passada ao subir e outra a cada aviso ou a cada 300 s sem aviso (`SWEEP_SECONDS`); o `NOTIFY` é só atalho, a entrega depende de `core.alerts` + varredura. Uma passada (`send_alerts.send_pending`) trava cada agendamento pendente (`pg_try_advisory_lock`; quem não consegue pula o agendamento) e confirma cada marcação na hora. Por agendamento: segura no silêncio (21h às 6h no fuso da fazenda); pendente de agendamento que não é mais o aberto em `read.field_snapshot` (remarcado ou concluído) vira `superseded`; vencido vira `expired`; só o mais recente sai (os outros, `superseded`); mesmo nível do último enviado vira `unchanged`; envia a cada contato de `core.producer_contacts` e só então grava `sent_at` (pelo menos uma vez). O texto sai de template (`domain/alert_text.py`) com o que está gravado no alerta (V0015: `product`, `product_class`, `equipment`, `skipped_at`, `skip_reason`). `uv run --env-file .env python scripts/agv.py alerts send` faz uma passada e mostra as contagens.
 
 ## Modelo de dados
 

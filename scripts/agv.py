@@ -1,6 +1,6 @@
 """CLI do projeto (ADR-0033). Uso: uv run --env-file .env python scripts/agv.py <grupo> <comando> [opções]
 
-Comandos: raw republish, worker drain, webhook send, snapshot show [--assess], dlq peek.
+Comandos: raw republish, worker drain, webhook send, snapshot show [--assess], dlq peek, alerts send.
 """
 
 import argparse
@@ -16,7 +16,9 @@ import psycopg
 
 from agrovigilance.application.check_spraying_alert import evaluate
 from agrovigilance.application.republish_received import find_received, republish
+from agrovigilance.domain.alert_delivery import SkipReason
 from agrovigilance.domain.event_message import Source
+from agrovigilance.entrypoints.notifier import run_pass
 from agrovigilance.entrypoints.worker import process_once
 from agrovigilance.infrastructure.database.connection import conninfo_from_env
 from agrovigilance.infrastructure.database.core.fields.repository import FieldRepository
@@ -81,6 +83,7 @@ def _parser() -> argparse.ArgumentParser:
     show.add_argument("--field", required=True)
     show.add_argument("--assess", action="store_true")
 
+    groups.add_parser("alerts").add_subparsers(dest="action", required=True).add_parser("send")
     groups.add_parser("dlq").add_subparsers(dest="action", required=True).add_parser("peek")
     return parser
 
@@ -191,6 +194,17 @@ def _show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _alerts_send() -> int:
+    r = run_pass(conninfo_from_env())
+    print(f"enviados: {r.sent}")
+    print(f"segurados: silencio={r.quiet} sem_contato={r.no_contact} falha={r.failed}")
+    print(
+        "pulados: "
+        + " ".join(f"{reason.value}={r.skipped.get(reason, 0)}" for reason in SkipReason)
+    )
+    return 0
+
+
 def _peek() -> int:
     sqs = boto3.client("sqs")
     url = sqs.get_queue_url(QueueName=DLQ_NAME)["QueueUrl"]
@@ -220,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
             return _send(args)
         case "snapshot":
             return _show(args)
+        case "alerts":
+            return _alerts_send()
         case "dlq":
             return _peek()
         case _:

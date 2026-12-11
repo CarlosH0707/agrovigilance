@@ -11,6 +11,8 @@ from typing import Protocol
 
 from agrovigilance.domain.alert_policy import LastAlert, should_alert
 from agrovigilance.domain.field import Field
+from agrovigilance.domain.field_operation import Equipment
+from agrovigilance.domain.products import ProductClass
 from agrovigilance.domain.spraying_profile import (
     ADJUSTMENTS,
     ApplicationContext,
@@ -39,19 +41,25 @@ class Alerts(Protocol):
         assessment: Assessment,
         now: datetime,
         decide: Callable[[LastAlert | None], bool],
+        *,
+        product: str | None,
+        product_class: ProductClass | None,
+        equipment: Equipment | None,
     ) -> bool:
-        """Lê o último alerta do agendamento e grava o novo se `decide` aprovar, atomicamente."""
+        """Lê o último alerta do agendamento e grava o novo se `decide` aprovar, atomicamente.
+
+        Produto, classe e equipamento são o que valia no snapshot da decisão (o texto usa o gravado).
+        """
         ...
 
 
-def evaluate(
+def _evaluate(
     tenant_id: str,
     field_id: str,
     snapshots: Snapshots,
     fields: Fields,
     now: datetime,
-) -> Assessment | None:
-    """Avalia o agendamento em aberto no instante `now`, sem anti-spam e sem gravar nada."""
+) -> tuple[Assessment, SprayingSnapshot] | None:
     snapshot = snapshots.get(tenant_id, field_id)
     if snapshot is None or snapshot.scheduled_for is None:
         return None
@@ -74,7 +82,20 @@ def evaluate(
     except UnknownCrop:  # sem perfil: nada a dizer, sem DLQ
         log.warning("talhão %s/%s sem perfil para a cultura %r", tenant_id, field_id, field.crop)
         return None
-    return assess(snapshot.scheduled_for, snapshot.forecast, profile, now, field.timezone)
+    assessment = assess(snapshot.scheduled_for, snapshot.forecast, profile, now, field.timezone)
+    return None if assessment is None else (assessment, snapshot)
+
+
+def evaluate(
+    tenant_id: str,
+    field_id: str,
+    snapshots: Snapshots,
+    fields: Fields,
+    now: datetime,
+) -> Assessment | None:
+    """Avalia o agendamento em aberto no instante `now`, sem anti-spam e sem gravar nada."""
+    evaluated = _evaluate(tenant_id, field_id, snapshots, fields, now)
+    return None if evaluated is None else evaluated[0]
 
 
 def check(
@@ -87,10 +108,18 @@ def check(
 ) -> Assessment | None:
     """Devolve a avaliação gravada como alerta, ou None se não houve alerta."""
     moment = now()
-    assessment = evaluate(tenant_id, field_id, snapshots, fields, moment)
-    if assessment is None:
+    evaluated = _evaluate(tenant_id, field_id, snapshots, fields, moment)
+    if evaluated is None:
         return None
+    assessment, snapshot = evaluated
     recorded = alerts.record_if(
-        tenant_id, field_id, assessment, moment, lambda last: should_alert(assessment, last, moment)
+        tenant_id,
+        field_id,
+        assessment,
+        moment,
+        lambda last: should_alert(assessment, last, moment),
+        product=snapshot.product,
+        product_class=snapshot.product_class,
+        equipment=snapshot.equipment,
     )
     return assessment if recorded else None
