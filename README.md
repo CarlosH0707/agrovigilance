@@ -16,7 +16,7 @@ Quem toca uma lavoura olha dez telas diferentes para decidir se dá para pulveri
 
 ## Estado atual
 
-✅ **Fases 0, 1 e 2 concluídas**: documentação, setup (Python + Postgres 19 + Floci), migrations, fila + DLQ, webhook e poller da Open-Meteo idempotentes, worker que leva os eventos para `core` e `read.field_snapshot`, DLQ com redrive. **Fase 3.5** (endurecimento) feita; em andamento: **Fase 3** (harness e alertas), pausada no `ConsoleChannel`. Veja o [ROADMAP](ROADMAP.md).
+✅ **Fases 0 a 3.5 concluídas**: documentação, setup (Python + Postgres 19 + Floci), migrations, fila + DLQ, webhook e poller da Open-Meteo idempotentes, worker que leva os eventos para `core` e `read.field_snapshot`, DLQ com redrive, regras da janela de pulverização com anti-spam e o notifier que envia os alertas pelo `ConsoleChannel`. Próxima: **Fase 4** (WhatsApp e cotações). Veja o [ROADMAP](ROADMAP.md).
 
 ## Documentação
 
@@ -47,6 +47,10 @@ uv run --env-file .env python scripts/agv.py webhook send --tenant T --field F -
 uv run --env-file .env python scripts/agv.py snapshot show --tenant T --field F [--assess]  # agendamento e previsão do talhão; --assess avalia sem gravar alerta
 uv run --env-file .env python scripts/agv.py dlq peek  # conta e mostra até 10 mensagens da DLQ sem mexer
 uv run --env-file .env uvicorn agrovigilance.entrypoints.api:app  # API em http://localhost:8000 (/docs)
+uv run --env-file .env python -m agrovigilance.entrypoints.poller    # coleta a previsão de cada talhão cadastrado
+uv run --env-file .env python -m agrovigilance.entrypoints.worker    # loop: fila → core → snapshot → alerta
+uv run --env-file .env python -m agrovigilance.entrypoints.notifier  # loop: envia os alertas pendentes (ADR-0037)
+uv run --env-file .env python scripts/agv.py alerts send  # uma passada do notifier e sai (enviados, segurados, pulados)
 uv run pytest                  # testes unitários (não precisam do Docker)
 uv run pytest -m integration   # testes de integração (sobem Postgres e Floci descartáveis via testcontainers)
 ```
