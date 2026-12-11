@@ -80,13 +80,15 @@ class FakeFields:
 class FakeAlerts:
     def __init__(self):
         self.recorded = []  # (assessment, created_at)
+        self.stored = []  # o que valia no snapshot de cada alerta gravado (CA11)
 
-    def record_if(self, tenant_id, field_id, assessment, now, decide):
+    def record_if(self, tenant_id, field_id, assessment, now, decide, **snapshot):
         same = [(a, t) for a, t in self.recorded if a.scheduled_for == assessment.scheduled_for]
         last = LastAlert(same[-1][0].level, same[-1][1]) if same else None
         if not decide(last):
             return False
         self.recorded.append((assessment, now))
+        self.stored.append(snapshot)
         return True
 
 
@@ -233,3 +235,28 @@ def test_ca15_no_warning_without_a_schedule_or_a_field(caplog):
         )
         assert evaluate("p1", "f1", FakeSnapshots(snapshot()), FakeFields(None), NOW) is None
     assert caplog.records == []
+
+
+def test_ca11_alert_is_recorded_with_the_product_and_equipment_of_the_decision_snapshot():
+    alerts = FakeAlerts()
+    snap = snapshot(
+        equipment=Equipment.DRONE, product="Opera", product_class=ProductClass.FUNGICIDE
+    )
+
+    run(snap, alerts)
+
+    assert alerts.stored == [
+        {
+            "product": "Opera",
+            "product_class": ProductClass.FUNGICIDE,
+            "equipment": Equipment.DRONE,
+        }
+    ]
+
+
+def test_ca11_snapshot_without_product_or_equipment_records_them_empty():
+    alerts = FakeAlerts()
+
+    run(snapshot(equipment=None, product=None, product_class=None), alerts)
+
+    assert alerts.stored == [{"product": None, "product_class": None, "equipment": None}]

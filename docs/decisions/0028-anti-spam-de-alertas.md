@@ -1,6 +1,6 @@
 # 0028. Anti-spam de alertas da janela de pulverização
 
-- **Status:** aceita (a consequência "168 avaliações por coleta" mudou: a avaliação roda uma vez por coleta e talhão, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md))
+- **Status:** aceita (o anti-spam ignora alertas `superseded`, que o envio grava; só os de agendamento remarcado mudam a decisão: [ADR-0037](0037-envio-de-alertas-pelo-notifier.md), CA17; o "passo 4" virou o notifier do [ADR-0037](0037-envio-de-alertas-pelo-notifier.md); a consequência "168 avaliações por coleta" mudou: a avaliação roda uma vez por coleta e talhão, [ADR-0034](0034-coleta-da-open-meteo-como-unidade-de-trabalho.md))
 - **Data:** 2026-11-27
 
 ## Contexto
