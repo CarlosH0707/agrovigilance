@@ -35,7 +35,7 @@ Na Fase 4, a mensagem do WhatsApp em texto livre passa por um LLM que extrai o a
 | **Harness** | Regras determinísticas e anti-spam que decidem se vale alertar, antes de qualquer LLM (feito; grava o alerta em `core.alerts`) | 3 |
 | **Alerta por template** | (feito) Texto do alerta montado com os dados do snapshot, sem LLM ([ADR-0020](docs/decisions/0020-llm-na-entrada-e-nao-no-alerta.md)) | 3 |
 | **Agente LLM** | Interpreta o apontamento em texto livre do WhatsApp (saída Pydantic), pergunta o que faltar e responde perguntas com uma consulta ao snapshot; evals com mensagens reais | 4 |
-| **Canal** | `ConsoleChannel` (feito, [ADR-0037](docs/decisions/0037-envio-de-alertas-pelo-notifier.md)); `WhatsAppChannel` depois | 3–4 |
+| **Canal** | `ConsoleChannel` (feito, [ADR-0037](docs/decisions/0037-envio-de-alertas-pelo-notifier.md)); `WhatsAppChannel` (feito, [ADR-0038](docs/decisions/0038-whatsapp-channel-e-entrega-por-contato.md)) | 3–4 |
 
 ## Organização do código
 
@@ -49,14 +49,14 @@ domain/          regras puras: field_event, weather_reading (entrada), event_mes
 application/     casos de uso + portas: ingest_field_event (EventStore, Publisher), ingest_weather (WeatherStore,
                  ForecastSource), process_event (RawEvents, CanonicalStore, ForecastStore, Snapshot),
                  check_spraying_alert (Snapshots, Fields, Alerts), republish_received (ReceivedEvents),
-                 send_alerts (PendingAlerts, Contacts, Channel)
+                 send_alerts (PendingAlerts, Contacts, Deliveries, Channel)
 infrastructure/  adaptadores
   database/      connection.py, sql.py + <schema>/<tabela>/{repository.py, queries/*.sql}:
                  raw/{field_events, open_meteo_events}, core/{weather_forecasts, field_operations, fields,
-                 alerts, alert_violations, producer_contacts}, read/field_snapshot
+                 alerts, alert_violations, alert_deliveries, producer_contacts}, read/field_snapshot
   queues/        events/{publisher.py, consumer.py}
   open_meteo/    client.py (busca + quebra em uma leitura por hora)
-  channels/      console.py (ConsoleChannel; WhatsApp vem na Fase 4)
+  channels/      console.py (ConsoleChannel), whatsapp.py (WhatsAppChannel, Cloud API da Meta), factory.py (canal pelo env)
 entrypoints/     API FastAPI (api.py), poller.py (uma coleta da Open-Meteo), worker.py (loop na fila),
                  notifier.py (envia os alertas)
 scripts/         (fora do pacote) migrate.py, create_queues.py, redrive_dlq.py, agv.py (CLI do projeto)
@@ -98,7 +98,7 @@ O worker ([ADR-0021](docs/decisions/0021-worker-em-loop-com-long-polling.md)) ro
 
 ## Envio de alertas (Fase 3, [ADR-0037](docs/decisions/0037-envio-de-alertas-pelo-notifier.md))
 
-Processo à parte do worker: `uv run --env-file .env python -m agrovigilance.entrypoints.notifier`. Faz `LISTEN core_alerts`, uma passada ao subir e outra a cada aviso ou a cada 300 s sem aviso (`SWEEP_SECONDS`); o `NOTIFY` é só atalho, a entrega depende de `core.alerts` + varredura. Uma passada (`send_alerts.send_pending`) trava cada agendamento pendente (`pg_try_advisory_lock`; quem não consegue pula o agendamento) e confirma cada marcação na hora. Por agendamento: segura no silêncio (21h às 6h no fuso da fazenda); pendente de agendamento que não é mais o aberto em `read.field_snapshot` (remarcado ou concluído) vira `superseded`; vencido vira `expired`; só o mais recente sai (os outros, `superseded`); mesmo nível do último enviado vira `unchanged`; envia a cada contato de `core.producer_contacts` e só então grava `sent_at` (pelo menos uma vez). O texto sai de template (`domain/alert_text.py`) com o que está gravado no alerta (V0015: `product`, `product_class`, `equipment`, `skipped_at`, `skip_reason`). `uv run --env-file .env python scripts/agv.py alerts send` faz uma passada e mostra as contagens.
+Processo à parte do worker: `uv run --env-file .env python -m agrovigilance.entrypoints.notifier`. Faz `LISTEN core_alerts`, uma passada ao subir e outra a cada aviso ou a cada 300 s sem aviso (`SWEEP_SECONDS`); o `NOTIFY` é só atalho, a entrega depende de `core.alerts` + varredura. Uma passada (`send_alerts.send_pending`) trava cada agendamento pendente (`pg_try_advisory_lock`; quem não consegue pula o agendamento) e confirma cada marcação na hora. Por agendamento: segura no silêncio (21h às 6h no fuso da fazenda); pendente de agendamento que não é mais o aberto em `read.field_snapshot` (remarcado ou concluído) vira `superseded`; vencido vira `expired`; só o mais recente sai (os outros, `superseded`); mesmo nível do último enviado vira `unchanged`; envia a cada contato de `core.producer_contacts` que ainda não tem linha em `core.alert_deliveries` (V0016, uma por alerta e telefone, gravada na hora) e só grava `sent_at` quando não falta ninguém ([ADR-0038](docs/decisions/0038-whatsapp-channel-e-entrega-por-contato.md)); o canal sai de `ALERT_CHANNEL` (`console` por padrão, ou `whatsapp`; configuração inválida não sobe). O texto sai de template (`domain/alert_text.py`) com o que está gravado no alerta (V0015: `product`, `product_class`, `equipment`, `skipped_at`, `skip_reason`). `uv run --env-file .env python scripts/agv.py alerts send` faz uma passada e mostra as contagens; `agv alerts cost [--since AAAA-MM-DD]` mostra as entregas de WhatsApp e o custo estimado.
 
 ## Modelo de dados
 

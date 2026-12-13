@@ -1,6 +1,10 @@
 """Canal do desenvolvimento: imprime o destino e o texto no stdout (ADR-0005)."""
 
+from agrovigilance.domain.alert_text import AlertMessage
+
 
 class ConsoleChannel:
-    def send(self, phone: str, text: str) -> None:
-        print(f"==> {phone}\n{text}\n", flush=True)
+    name = "console"
+
+    def send(self, phone: str, message: AlertMessage) -> None:
+        print(f"==> {phone}\n{message.text()}\n", flush=True)

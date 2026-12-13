@@ -58,17 +58,21 @@ class FakeContacts:
 
 
 class FakeChannel:
+    name = "console"
+
     def __init__(self, fail_for=()):
         self.sent, self.fail_for = [], set(fail_for)
 
-    def send(self, phone, text):
+    def send(self, phone, message):
         if phone in self.fail_for:
             raise ConnectionError("canal fora")
-        self.sent.append((phone, text))
+        self.sent.append((phone, message))
 
 
 def run(pending, contacts, channel, now=NOON):
-    return send_pending(pending, contacts, channel, now)
+    return send_pending(
+        pending=pending, contacts=contacts, deliveries=FakeDeliveries(), channel=channel, now=now
+    )
 
 
 def one(*alerts, last=None):
@@ -316,3 +320,229 @@ def test_ca16_group_of_a_schedule_no_longer_open_is_superseded_and_not_sent():
     assert channel.sent == [] and pending.sent == []
     assert pending.skipped == [("a1", SkipReason.SUPERSEDED)]
     assert result.skipped.get(SkipReason.SUPERSEDED, 0) == 1
+
+
+# --- whatsapp-channel: entrega por contato (CA5, CA6, CA7, invariantes) ---
+# Interface assumida (spec, "Desenho escolhido"): `send_pending(pending=, contacts=, deliveries=,
+# channel=, now=)`; `Channel.name` é o valor gravado em `channel`; `Channel.send` devolve o id do provedor.
+
+
+class DeliveryChannel:
+    name = "whatsapp"
+
+    def __init__(self, fail_for=()):
+        self.calls, self.fail_for = [], set(fail_for)
+
+    def send(self, phone, message):
+        self.calls.append((phone, message))
+        if phone in self.fail_for:
+            raise ConnectionError("canal fora")
+        return f"wamid.{phone[-4:]}"
+
+
+class FakeDeliveries:
+    def __init__(self):
+        self.rows = []  # (alert_id, phone, channel, provider_id, now)
+
+    def delivered(self, alert_id):
+        return {r[1] for r in self.rows if r[0] == alert_id}
+
+    def record(self, alert_id, phone, channel, provider_id, now):
+        assert (alert_id, phone) not in {(r[0], r[1]) for r in self.rows}  # UNIQUE no banco
+        self.rows.append((alert_id, phone, channel, provider_id, now))
+
+
+def run2(pending, contacts, channel, deliveries, now=NOON):
+    return send_pending(
+        pending=pending, contacts=contacts, channel=channel, deliveries=deliveries, now=now
+    )
+
+
+A, B, C = "+5527999990001", "+5527999990002", "+5527999990003"
+
+
+def test_ca5_records_one_delivery_per_contact_with_provider_id_and_marks_sent_after():
+    a = alert(1)
+    pending, channel, deliveries = one(a), DeliveryChannel(), FakeDeliveries()
+
+    result = run2(pending, FakeContacts({"t1": [A, B]}), channel, deliveries)
+
+    assert sorted(deliveries.rows) == [
+        ("a1", A, "whatsapp", "wamid.0001", NOON),
+        ("a1", B, "whatsapp", "wamid.0002", NOON),
+    ]
+    assert [m for _, m in channel.calls] == [render(a), render(a)]  # a mensagem vem do domínio
+    assert pending.sent == ["a1"] and result.sent == 1
+
+
+def test_ca7_console_style_channel_without_provider_id_is_recorded_with_none():
+    class Console:
+        name = "console"
+
+        def send(self, phone, message):
+            return None
+
+    deliveries = FakeDeliveries()
+    run2(one(alert(1)), FakeContacts({"t1": [A]}), Console(), deliveries)
+
+    assert [(r[1], r[2], r[3]) for r in deliveries.rows] == [(A, "console", None)]
+
+
+def test_ca6_partial_failure_keeps_pending_records_the_others_and_attempts_everyone():
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    channel = DeliveryChannel(fail_for={A})
+
+    result = run2(pending, FakeContacts({"t1": [A, B, C]}), channel, deliveries)
+
+    assert [p for p, _ in channel.calls] == [A, B, C]  # o erro do primeiro não para os outros
+    assert deliveries.delivered("a1") == {B, C}
+    assert pending.sent == []
+    assert (result.sent, result.failed) == (0, 1)
+
+
+def test_ca6_next_pass_sends_only_to_contacts_without_delivery_then_marks_sent():
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    contacts = FakeContacts({"t1": [A, B, C]})
+    run2(pending, contacts, DeliveryChannel(fail_for={A, C}), deliveries)
+
+    second = DeliveryChannel(fail_for={C})
+    run2(pending, contacts, second, deliveries)
+    assert [p for p, _ in second.calls] == [A, C]  # B já recebeu
+    assert pending.sent == []
+
+    third = DeliveryChannel()
+    result = run2(pending, contacts, third, deliveries)
+
+    assert [p for p, _ in third.calls] == [C]
+    assert pending.sent == ["a1"] and result.sent == 1
+    assert deliveries.delivered("a1") == {A, B, C}
+
+
+def test_invariant_nobody_receives_twice_whatever_the_failure_pattern():
+    contacts = [A, B, C, "+5527999990004"]
+    patterns = [  # quem falha em cada passada; a última passada não falha ninguém
+        [
+            set(),
+        ],
+        [{A}, set()],
+        [set(contacts), set(contacts), set()],
+        [{A, B}, {B, C}, {C}, set()],
+        [{C}, {C}, {C}, {C}, set()],
+        [set(contacts[:3]), set(contacts[1:]), set(contacts[::2]), set()],
+    ]
+    for passes in patterns:
+        pending, deliveries = one(alert(1)), FakeDeliveries()
+        contact_port = FakeContacts({"t1": contacts})
+        successes = []
+        for failing in passes:
+            if pending.sent:  # completo: o banco não devolveria o alerta como pendente
+                break
+            channel = DeliveryChannel(fail_for=failing)
+            run2(pending, contact_port, channel, deliveries)
+            successes += [p for p, _ in channel.calls if p not in failing]
+        assert sorted(successes) == sorted(contacts), passes  # exatamente uma vez cada
+        assert pending.sent == ["a1"], passes
+
+
+def test_ca5_sent_at_waits_for_contacts_added_after_a_partial_delivery():
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    contacts = FakeContacts({"t1": [A, B]})
+    run2(pending, contacts, DeliveryChannel(fail_for={B}), deliveries)
+    contacts.by_tenant["t1"].append(C)  # contato novo antes de completar
+
+    channel = DeliveryChannel()
+    run2(pending, contacts, channel, deliveries)
+
+    assert sorted(p for p, _ in channel.calls) == [B, C]
+    assert pending.sent == ["a1"]
+    assert deliveries.delivered("a1") == {A, B, C}
+
+
+def test_ca5_contact_removed_after_delivery_does_not_block_sent_at():
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    contacts = FakeContacts({"t1": [A, B]})
+    run2(pending, contacts, DeliveryChannel(fail_for={B}), deliveries)
+    contacts.by_tenant["t1"] = [A]  # B saiu; A (já entregue) é o único contato atual
+
+    channel = DeliveryChannel()
+    run2(pending, contacts, channel, deliveries)
+
+    assert channel.calls == []
+    assert pending.sent == ["a1"]
+
+
+def test_ca5_sent_at_needs_the_current_contacts_not_just_any_delivery():
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    deliveries.rows.append(("a1", "+5500000000000", "whatsapp", "x", NOON))  # ex-contato
+    channel = DeliveryChannel()
+
+    run2(pending, FakeContacts({"t1": [A]}), channel, deliveries)
+
+    assert [p for p, _ in channel.calls] == [A] and pending.sent == ["a1"]
+
+
+def test_invariant_no_delivery_is_recorded_for_a_failed_send():
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    run2(pending, FakeContacts({"t1": [A]}), DeliveryChannel(fail_for={A}), deliveries)
+    assert deliveries.rows == []
+
+
+def test_invariant_quiet_hours_send_and_record_nothing():
+    pending, deliveries, channel = one(alert(1)), FakeDeliveries(), DeliveryChannel()
+    night = datetime(2026, 12, 11, 2, tzinfo=SP)
+
+    run2(pending, FakeContacts({"t1": [A]}), channel, deliveries, now=night)
+
+    assert channel.calls == [] and deliveries.rows == [] and pending.sent == []
+
+
+def test_invariant_superseded_alert_gets_no_delivery():
+    older, newer = alert(1, Level.OK), alert(2, Level.POSTPONE)
+    pending, deliveries = one(older, newer), FakeDeliveries()
+
+    run2(pending, FakeContacts({"t1": [A]}), DeliveryChannel(), deliveries)
+
+    assert deliveries.delivered("a1") == set() and deliveries.delivered("a2") == {A}
+    assert pending.skipped == [("a1", SkipReason.SUPERSEDED)]
+
+
+def test_invariant_no_contact_still_holds_without_deliveries(caplog):
+    pending, deliveries = one(alert(1)), FakeDeliveries()
+    with caplog.at_level(logging.WARNING):
+        result = run2(pending, FakeContacts({}), DeliveryChannel(), deliveries)
+    assert result.no_contact == 1 and pending.sent == [] and deliveries.rows == []
+
+
+def test_record_failure_stops_the_pass_instead_of_sending_to_the_others_unrecorded():
+    class DbDown(FakeDeliveries):
+        def record(self, *args):
+            raise OSError("server closed the connection unexpectedly")
+
+    pending, channel = one(alert(1)), DeliveryChannel()
+
+    with pytest.raises(OSError):
+        run2(pending, FakeContacts({"t1": [A, B, C]}), channel, DbDown())
+
+    assert [p for p, _ in channel.calls] == [A]  # só o contato cujo registro falhou
+    assert pending.sent == []
+
+
+def test_render_failure_counts_as_failure_of_that_alert_only(monkeypatch):
+    from agrovigilance.application import send_alerts
+
+    real = send_alerts.render
+
+    def broken_for_a1(a):
+        if a.id == "a1":
+            raise ValueError("fuso inválido")
+        return real(a)
+
+    monkeypatch.setattr(send_alerts, "render", broken_for_a1)
+    pending = FakePending(
+        Group((alert(1, field="f1"),), None), Group((alert(2, field="f2", tenant="t2"),), None)
+    )
+    contacts = FakeContacts({"t1": [A], "t2": [B]})
+
+    result = run2(pending, contacts, DeliveryChannel(), FakeDeliveries())
+
+    assert pending.sent == ["a2"] and (result.sent, result.failed) == (1, 1)

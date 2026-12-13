@@ -51,6 +51,7 @@ uv run --env-file .env python -m agrovigilance.entrypoints.poller    # coleta a 
 uv run --env-file .env python -m agrovigilance.entrypoints.worker    # loop: fila → core → snapshot → alerta
 uv run --env-file .env python -m agrovigilance.entrypoints.notifier  # loop: envia os alertas pendentes (ADR-0037)
 uv run --env-file .env python scripts/agv.py alerts send  # uma passada do notifier e sai (enviados, segurados, pulados)
+uv run --env-file .env python scripts/agv.py alerts cost --since 2026-12-01  # entregas de WhatsApp e custo estimado
 uv run pytest                  # testes unitários (não precisam do Docker)
 uv run pytest -m integration   # testes de integração (sobem Postgres e Floci descartáveis via testcontainers)
 ```
@@ -58,3 +59,9 @@ uv run pytest -m integration   # testes de integração (sobem Postgres e Floci 
 Testes unitários ficam ao lado do módulo que testam (`foo.py` → `foo_test.py`); `tests/` guarda só config compartilhada e o smoke test ([ADR-0012](docs/decisions/0012-testes-ao-lado-do-codigo.md)).
 
 Para parar: `docker compose down` (os dados do Postgres ficam no volume `pgdata`; `down -v` apaga).
+
+## WhatsApp (ADR-0038)
+
+O notifier envia por `ConsoleChannel` (padrão) ou pela Cloud API da Meta com `ALERT_CHANNEL=whatsapp`. Variáveis (veja `.env.example`): `ALERT_CHANNEL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_URL` (padrão `https://graph.facebook.com/v23.0`), `WHATSAPP_TEMPLATE` (padrão `alerta_pulverizacao`), `WHATSAPP_TEMPLATE_LANG` (padrão `pt_BR`) e `WHATSAPP_PRICE_BRL` (padrão `0.035`, só para `agv alerts cost`). Sem token ou phone number id com `whatsapp`, o processo não sobe.
+
+Setup na Meta (manual, fora do código): crie o app e a conta WhatsApp Business, registre o número, gere o token e aprove o template `utility` `alerta_pulverizacao` (pt_BR): "Alerta de pulverização no talhão {{1}}, agendada para {{2}}. {{3}} Detalhes: {{4}}. Mensagem automática do AgroVigilance."

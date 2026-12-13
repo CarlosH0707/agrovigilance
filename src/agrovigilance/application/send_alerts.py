@@ -1,6 +1,7 @@
 """Caso de uso do notifier: uma passada sobre os alertas pendentes (ADR-0037).
 
-Entrega pelo menos uma vez: `sent_at` só depois de o canal retornar sem erro para todos os contatos.
+Entrega pelo menos uma vez, por contato (ADR-0038): cada sucesso é gravado na hora e a próxima passada
+manda só a quem não tem entrega; `sent_at` só quando não falta ninguém.
 """
 
 import logging
@@ -10,13 +11,25 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from agrovigilance.domain.alert_delivery import Group, SkipReason, is_quiet, select
-from agrovigilance.domain.alert_text import render
+from agrovigilance.domain.alert_text import AlertMessage, render
 
 log = logging.getLogger(__name__)
 
 
 class Channel(Protocol):
-    def send(self, phone: str, text: str) -> None: ...
+    name: str  # gravado em core.alert_deliveries.channel
+
+    def send(self, phone: str, message: AlertMessage) -> str | None:
+        """Devolve o id da mensagem no provedor (None no console); levanta se não entregou."""
+        ...
+
+
+class Deliveries(Protocol):
+    def delivered(self, alert_id: Any) -> set[str]: ...
+
+    def record(
+        self, alert_id: Any, phone: str, channel: str, provider_id: str | None, now: datetime
+    ) -> None: ...
 
 
 class PendingAlerts(Protocol):
@@ -47,7 +60,11 @@ class PassResult:
 
 
 def send_pending(
-    pending: PendingAlerts, contacts: Contacts, channel: Channel, now: datetime
+    pending: PendingAlerts,
+    contacts: Contacts,
+    deliveries: Deliveries,
+    channel: Channel,
+    now: datetime,
 ) -> PassResult:
     result = PassResult()
     with pending.claim() as groups:
@@ -70,13 +87,29 @@ def send_pending(
                 result.no_contact += 1
                 continue
             try:
-                text = render(alert)
-                for phone in phones:
-                    channel.send(phone, text)
+                message = render(alert)
             except Exception:
                 log.exception(
-                    "falha ao enviar o alerta %s; tenta de novo na próxima passada", alert.id
+                    "falha ao montar o alerta %s; tenta de novo na próxima passada", alert.id
                 )
+                result.failed += 1
+                continue
+            delivered = deliveries.delivered(alert.id)
+            failed = False
+            for phone in phones:
+                if phone in delivered:
+                    continue
+                try:
+                    provider_id = channel.send(phone, message)
+                except Exception:
+                    log.exception(
+                        "falha ao enviar o alerta %s a um contato; tenta de novo na próxima passada",
+                        alert.id,
+                    )
+                    failed = True
+                    continue
+                deliveries.record(alert.id, phone, channel.name, provider_id, now)
+            if failed:
                 result.failed += 1
                 continue
             pending.mark_sent(alert.id, now)

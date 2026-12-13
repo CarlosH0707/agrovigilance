@@ -43,6 +43,7 @@ Status possíveis: `proposta` · `aceita` · `substituída por ADR-NNNN` · `des
 | [0035](0035-pyright-como-quarto-gate.md) | Pyright como quarto gate de estrutura | aceita |
 | [0036](0036-tenant-id-canonico-na-entrada.md) | `tenant_id` canônico na entrada do webhook | aceita |
 | [0037](0037-envio-de-alertas-pelo-notifier.md) | Envio de alertas pelo notifier (`LISTEN/NOTIFY` + varredura) | aceita |
+| [0038](0038-whatsapp-channel-e-entrega-por-contato.md) | WhatsAppChannel, entrega por contato e custo | aceita |
 
 ## Template
 

@@ -8,6 +8,7 @@ Uso: uv run --env-file .env python -m agrovigilance.entrypoints.notifier
 
 import logging
 import signal
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -15,9 +16,14 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from agrovigilance.application.send_alerts import PassResult, send_pending
+from agrovigilance.application.send_alerts import Channel, PassResult, send_pending
 from agrovigilance.infrastructure.channels.console import ConsoleChannel
+from agrovigilance.infrastructure.channels.factory import ChannelConfigError, channel_from_env
+from agrovigilance.infrastructure.channels.whatsapp import WhatsAppChannel
 from agrovigilance.infrastructure.database.connection import conninfo_from_env
+from agrovigilance.infrastructure.database.core.alert_deliveries.repository import (
+    AlertDeliveryRepository,
+)
 from agrovigilance.infrastructure.database.core.alerts.repository import AlertRepository
 from agrovigilance.infrastructure.database.core.producer_contacts.repository import (
     ProducerContactRepository,
@@ -30,13 +36,22 @@ SWEEP_SECONDS = 300
 POLL_SECONDS = 1.0  # fatia da espera: é o que limita o tempo para notar o SIGTERM
 
 
-def run_pass(conninfo: str) -> PassResult:
+def build_channel() -> ConsoleChannel | WhatsAppChannel:
+    """O canal do ambiente; configuração inválida encerra o processo com mensagem clara (CA3)."""
+    try:
+        return channel_from_env()
+    except ChannelConfigError as err:
+        sys.exit(f"configuração inválida: {err}")
+
+
+def run_pass(conninfo: str, channel: Channel) -> PassResult:
     """Uma passada de envio, em conexão própria (também usada por `agv alerts send`)."""
     with psycopg.connect(conninfo, autocommit=True) as conn:
         result = send_pending(
             AlertRepository(conn),
             ProducerContactRepository(conn),
-            ConsoleChannel(),
+            AlertDeliveryRepository(conn),
+            channel,
             datetime.now(UTC),
         )
     log.info(
@@ -83,11 +98,12 @@ def main() -> None:
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())  # a espera é fatiada em POLL_SECONDS
+    channel = build_channel()  # antes de qualquer passada
     conninfo = conninfo_from_env()
     log.info("notifier ouvindo %s", CHANNEL)
     serve(
         lambda: psycopg.connect(conninfo, autocommit=True),
-        lambda: run_pass(conninfo),
+        lambda: run_pass(conninfo, channel),
         stop,
     )
     log.info("notifier encerrado")

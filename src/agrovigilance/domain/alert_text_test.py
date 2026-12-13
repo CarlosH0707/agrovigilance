@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from agrovigilance.domain.alert_delivery import Alert
-from agrovigilance.domain.alert_text import render
+from agrovigilance.domain.alert_text import render as render_message
 from agrovigilance.domain.field_operation import Equipment
 from agrovigilance.domain.products import ProductClass
 from agrovigilance.domain.spraying_profile import Bound, BoundKind, Severity
@@ -18,6 +18,10 @@ SP = ZoneInfo("America/Sao_Paulo")  # UTC-3
 SCHEDULED = datetime(2026, 12, 15, 12, 30, tzinfo=UTC)
 SUGGESTED = datetime(2026, 12, 15, 17, 0, tzinfo=UTC)  # 14:00 em São Paulo
 WIND = Bound(BoundKind.MAX, 10, 12, reason="deriva do produto", source="Antuniassi 2014")
+
+
+def render(alert):
+    return render_message(alert).text()
 
 
 def alert(level=Level.OK, **kw):
@@ -159,3 +163,46 @@ def test_ca10_ok_and_attention_say_what_their_level_means():
     assert "condições boas" in text(Level.OK)
     assert "atenção" in text(Level.ATTENTION) and "toleráveis" in text(Level.ATTENTION)
     assert "recomendo adiar" in text(Level.POSTPONE)
+
+
+# --- whatsapp-channel: render devolve AlertMessage; .text() é o texto de hoje, byte a byte (CA2) ---
+
+
+def test_ca2_message_text_is_byte_identical_to_the_pre_channel_text():
+    assert render_message(alert(Level.OK)).text() == (
+        "Talhão Talhão Grota Funda: pulverização agendada para 15/12 às 09:30.\n"
+        "Condições boas para aplicar."
+    )
+    assert render_message(alert(Level.POSTPONE, equipment=None, product="Xyz")).text() == (
+        "Talhão Talhão Grota Funda: pulverização agendada para 15/12 às 09:30.\n"
+        "Recomendo adiar. Horário sugerido: 15/12 às 14:00.\n"
+        "Qual equipamento vai ser usado: trator, drone ou costal?\n"
+        "Produto sem bula cadastrada: Xyz."
+    )
+    violation = Violation(SCHEDULED, "wind_max_kmh", 14.2, WIND, Severity.BLOCKING)
+    assert render_message(alert(Level.POSTPONE, violations=(violation,))).text() == (
+        "Talhão Talhão Grota Funda: pulverização agendada para 15/12 às 09:30.\n"
+        "Recomendo adiar. Horário sugerido: 15/12 às 14:00.\n"
+        "- wind_max_kmh em 15/12 às 09:30: valor 14.2, limite max 10 (tolerável 12). "
+        "Motivo: deriva do produto. Fonte: Antuniassi 2014."
+    )
+
+
+def test_ca1_message_carries_field_when_recommendation_and_details_for_the_channel():
+    violation = Violation(SCHEDULED, "wind_max_kmh", 14.2, WIND, Severity.BLOCKING)
+    message = render_message(alert(Level.POSTPONE, violations=(violation,)))
+
+    assert message.field_name == "Talhão Grota Funda"
+    assert "15/12" in message.when and "09:30" in message.when  # fuso da fazenda
+    assert message.recommendation.strip() != ""
+    assert isinstance(message.details, tuple)
+    assert any("wind_max_kmh" in d for d in message.details)
+
+
+def test_ca1_message_is_frozen():
+    message = render_message(alert(Level.OK))
+    from agrovigilance.domain.alert_text import AlertMessage
+
+    assert isinstance(message, AlertMessage)
+    with pytest.raises(AttributeError):
+        message.field_name = "outro"  # type: ignore[misc]

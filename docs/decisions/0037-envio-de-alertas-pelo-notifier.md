@@ -1,6 +1,6 @@
 # 0037. Envio de alertas pelo notifier (`LISTEN/NOTIFY` + varredura)
 
-- **Status:** aceita
+- **Status:** aceita (as consequências de reentrega por contato foram reduzidas pelo [ADR-0038](0038-whatsapp-channel-e-entrega-por-contato.md))
 - **Data:** 2026-12-10
 
 ## Contexto
@@ -28,10 +28,10 @@ O worker grava o alerta em `core.alerts` e não envia (ADR-0028: falha do canal 
 
 ## Consequências
 - **Ordem de deploy:** aplicar a V0015 (`scripts/migrate.py`) **antes** de subir o worker novo. Com o worker novo e o banco na V0014, a leitura do último alerta falha (coluna `skip_reason` inexistente; o snapshot já foi atualizado), a mensagem volta à fila e cai na DLQ na 3ª vez (nada se perde; basta o redrive).
-- **Reentrega multiplicada por contato:** a falha permanente de um contato reenvia aos outros a cada passada (a cada `NOTIFY` de qualquer talhão e a cada 300 s) até o agendamento vencer. Aceito no console; rever antes do `WhatsAppChannel` (controle de entrega por contato).
+- **Reentrega multiplicada por contato:** resolvida pelo ADR-0038. A entrega é gravada por contato (`core.alert_deliveries`) e a falha de um contato não reenvia aos que já receberam; a falha permanente repete só para ele, a cada passada, até o agendamento vencer.
 - **Piora na madrugada pode se perder:** agendamento que vence antes das 06:00 com piora gravada no silêncio vira `expired` e não sai (o silêncio não tem exceção; a sugestão de horário fica entre 6h e 18h, ADR-0024). Decisão do Carlos.
-- Se o processo cair entre o envio e o `UPDATE sent_at`, o alerta sai de novo; com vários contatos, falha parcial reenvia a quem já recebeu. Aceito no console; rever no WhatsApp.
-- O lock do agendamento fica preso durante o envio: no console é instantâneo; no WhatsApp, chamada lenta segura o lock.
+- Se o processo cair entre o envio e o `UPDATE sent_at`, o alerta sai de novo; só aquele contato recebe de novo (a entrega é gravada por contato, ADR-0038); os demais não.
+- O lock do agendamento fica preso durante o envio: no console é instantâneo; no WhatsApp, chamada lenta segura o lock (timeout de 10 s por chamada, ADR-0038).
 - `LISTEN` precisa de conexão de sessão: não funciona atrás de pgbouncer em modo transação.
 - Alertas anteriores à V0015 têm equipamento nulo, e o texto pergunta o equipamento.
 - A espera é fatiada em 1 s para o SIGTERM encerrar o processo sem esperar os 300 s.
