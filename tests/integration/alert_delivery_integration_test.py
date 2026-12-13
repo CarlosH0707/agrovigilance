@@ -16,6 +16,9 @@ from agrovigilance.domain.field_operation import Equipment
 from agrovigilance.domain.products import ProductClass
 from agrovigilance.domain.spraying_profile import Bound, BoundKind, Severity
 from agrovigilance.domain.spraying_window import Assessment, Level, Violation
+from agrovigilance.infrastructure.database.core.alert_deliveries.repository import (
+    AlertDeliveryRepository,
+)
 from agrovigilance.infrastructure.database.core.alerts.repository import AlertRepository
 from agrovigilance.infrastructure.database.core.producer_contacts.repository import (
     ProducerContactRepository,
@@ -70,6 +73,8 @@ def state(conn):
 
 
 class RecordingChannel:
+    name = "console"
+
     def __init__(self):
         self.sent = []
 
@@ -78,7 +83,13 @@ class RecordingChannel:
 
 
 def drain(conn, channel, now):
-    return send_pending(AlertRepository(conn), ProducerContactRepository(conn), channel, now)
+    return send_pending(
+        pending=AlertRepository(conn),
+        contacts=ProducerContactRepository(conn),
+        deliveries=AlertDeliveryRepository(conn),
+        channel=channel,
+        now=now,
+    )
 
 
 def at(day, hour, minute=0):
@@ -173,7 +184,7 @@ def test_ca15_v0015_keeps_old_alerts_with_null_product_and_equipment(db, tmp_pat
 
         applied = migrate(db)
 
-        assert applied == ["V0015__alert_delivery.sql"]
+        assert applied == ["V0015__alert_delivery.sql", "V0016__alert_deliveries.sql"]
         after = conn.execute(
             "SELECT id, tenant_id, field_id, scheduled_for, level, suggested_start, created_at, sent_at"
             " FROM core.alerts ORDER BY level"
@@ -389,6 +400,8 @@ def test_ca9_channel_failure_leaves_it_pending_and_the_next_pass_sends(conn, ten
     record(conn, tenant, Level.OK, at(10, 12))
 
     class Broken:
+        name = "console"
+
         def send(self, phone, text):
             raise ConnectionError("canal fora")
 
@@ -425,6 +438,8 @@ def test_ca12_two_notifiers_never_send_the_same_alert_twice(db, conn, tenant):
         class Rival:
             """O notifier B roda uma passada inteira enquanto o A está dentro do envio."""
 
+            name = "console"
+
             def send(self, phone, text):
                 sent.append("A")
                 inner.append(drain(conn_b, RecordingChannelInto(sent, "B"), at(10, 13)))
@@ -437,11 +452,13 @@ def test_ca12_two_notifiers_never_send_the_same_alert_twice(db, conn, tenant):
 
 
 class RecordingChannelInto:
+    name = "console"
+
     def __init__(self, sink, name):
-        self.sink, self.name = sink, name
+        self.sink, self.label = sink, name
 
     def send(self, phone, text):
-        self.sink.append(self.name)
+        self.sink.append(self.label)
 
 
 def test_ca12_a_second_pass_after_the_first_finished_finds_nothing(db, conn, tenant):
@@ -461,6 +478,8 @@ def test_ca12_locked_alert_stays_unmarked_if_the_first_notifier_fails(db, conn, 
     record(conn, tenant, Level.OK, at(10, 12))
 
     class Crash:
+        name = "console"
+
         def send(self, phone, text):
             raise KeyboardInterrupt  # queda do processo no meio do envio
 
@@ -555,7 +574,13 @@ def test_a_failure_in_a_later_schedule_keeps_the_marks_of_the_earlier_ones(conn,
             return super().phones(tenant_id)
 
     with pytest.raises(RuntimeError):
-        send_pending(AlertRepository(conn), Contacts(conn), RecordingChannel(), at(10, 13))
+        send_pending(
+            pending=AlertRepository(conn),
+            contacts=Contacts(conn),
+            deliveries=AlertDeliveryRepository(conn),
+            channel=RecordingChannel(),
+            now=at(10, 13),
+        )
 
     assert sorted(
         conn.execute("SELECT tenant_id, sent_at IS NOT NULL FROM core.alerts").fetchall()
@@ -577,8 +602,8 @@ def test_ca16_pending_of_a_rescheduled_spraying_is_superseded_not_sent(conn, ten
 
     assert (
         len(channel.sent) == 1
-        and "12/06" in channel.sent[0][1]
-        and "11/06" not in channel.sent[0][1]
+        and "12/06" in channel.sent[0][1].text()
+        and "11/06" not in channel.sent[0][1].text()
     )
     assert state(conn) == [("no_window", False, "superseded"), ("ok", True, None)]
 
@@ -625,8 +650,8 @@ def test_ca17_reopened_schedule_is_evaluated_again_and_its_level_is_sent(conn, t
     assert worker_record(conn, tenant, Level.NO_WINDOW, at(11, 7), SCHEDULED)
     drain(conn, channel, at(11, 7, 30))
 
-    assert len(channel.sent) == 2 and "11/06 às 15:00" in channel.sent[1][1]
-    assert "não há janela boa" in channel.sent[1][1].lower()
+    assert len(channel.sent) == 2 and "11/06 às 15:00" in channel.sent[1][1].text()
+    assert "não há janela boa" in channel.sent[1][1].text().lower()
 
 
 def test_ca17_without_superseded_history_the_anti_spam_decides_as_before(conn, tenant):
@@ -664,7 +689,13 @@ def test_ca12_b_listed_before_a_and_locks_after_a_finished_does_not_resend(db, c
     sent_a, sent_b = RecordingChannel(), RecordingChannel()
     with psycopg.connect(db, autocommit=True) as raw_b:
         late_b = LateLock(raw_b, [lambda: drain(conn, sent_a, at(10, 9))])
-        send_pending(AlertRepository(late_b), ProducerContactRepository(raw_b), sent_b, at(10, 9))
+        send_pending(
+            pending=AlertRepository(late_b),
+            contacts=ProducerContactRepository(raw_b),
+            deliveries=AlertDeliveryRepository(raw_b),
+            channel=sent_b,
+            now=at(10, 9),
+        )
 
     assert len(sent_a.sent) == 1 and sent_b.sent == []
 

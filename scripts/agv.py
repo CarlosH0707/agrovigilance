@@ -1,15 +1,17 @@
 """CLI do projeto (ADR-0033). Uso: uv run --env-file .env python scripts/agv.py <grupo> <comando> [opções]
 
-Comandos: raw republish, worker drain, webhook send, snapshot show [--assess], dlq peek, alerts send.
+Comandos: raw republish, worker drain, webhook send, snapshot show [--assess], dlq peek, alerts send, alerts cost [--since AAAA-MM-DD].
 """
 
 import argparse
 import http.client
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 
 import boto3
 import psycopg
@@ -18,9 +20,12 @@ from agrovigilance.application.check_spraying_alert import evaluate
 from agrovigilance.application.republish_received import find_received, republish
 from agrovigilance.domain.alert_delivery import SkipReason
 from agrovigilance.domain.event_message import Source
-from agrovigilance.entrypoints.notifier import run_pass
+from agrovigilance.entrypoints.notifier import build_channel, run_pass
 from agrovigilance.entrypoints.worker import process_once
 from agrovigilance.infrastructure.database.connection import conninfo_from_env
+from agrovigilance.infrastructure.database.core.alert_deliveries.repository import (
+    AlertDeliveryRepository,
+)
 from agrovigilance.infrastructure.database.core.fields.repository import FieldRepository
 from agrovigilance.infrastructure.database.raw.field_events.repository import FieldEventRepository
 from agrovigilance.infrastructure.database.raw.open_meteo_events.repository import (
@@ -83,7 +88,10 @@ def _parser() -> argparse.ArgumentParser:
     show.add_argument("--field", required=True)
     show.add_argument("--assess", action="store_true")
 
-    groups.add_parser("alerts").add_subparsers(dest="action", required=True).add_parser("send")
+    alerts = groups.add_parser("alerts").add_subparsers(dest="action", required=True)
+    alerts.add_parser("send")
+    cost = alerts.add_parser("cost")
+    cost.add_argument("--since", type=date.fromisoformat, metavar="AAAA-MM-DD")
     groups.add_parser("dlq").add_subparsers(dest="action", required=True).add_parser("peek")
     return parser
 
@@ -195,13 +203,23 @@ def _show(args: argparse.Namespace) -> int:
 
 
 def _alerts_send() -> int:
-    r = run_pass(conninfo_from_env())
+    r = run_pass(conninfo_from_env(), build_channel())
     print(f"enviados: {r.sent}")
     print(f"segurados: silencio={r.quiet} sem_contato={r.no_contact} falha={r.failed}")
     print(
         "pulados: "
         + " ".join(f"{reason.value}={r.skipped.get(reason, 0)}" for reason in SkipReason)
     )
+    return 0
+
+
+def _alerts_cost(since: date | None) -> int:
+    price = Decimal(os.environ.get("WHATSAPP_PRICE_BRL", "0.035"))
+    start = None if since is None else datetime.combine(since, time(), tzinfo=UTC)
+    with psycopg.connect(conninfo_from_env()) as conn:
+        count = AlertDeliveryRepository(conn).count("whatsapp", start)
+    print(f"entregas WhatsApp: {count}")
+    print(f"custo estimado: R$ {count * price:.3f} ({count} x R$ {price})")
     return 0
 
 
@@ -235,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         case "snapshot":
             return _show(args)
         case "alerts":
-            return _alerts_send()
+            return _alerts_send() if args.action == "send" else _alerts_cost(args.since)
         case "dlq":
             return _peek()
         case _:

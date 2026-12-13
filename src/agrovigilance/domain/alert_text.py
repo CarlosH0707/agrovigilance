@@ -1,5 +1,6 @@
 """Texto do alerta por template, sem LLM (ADR-0020): só o que está gravado no alerta."""
 
+from dataclasses import dataclass
 from datetime import datetime
 
 from agrovigilance.domain import products
@@ -12,21 +13,31 @@ def _when(moment: datetime, alert: Alert) -> str:
     return moment.astimezone(alert.timezone).strftime("%d/%m às %H:%M")
 
 
-def render(alert: Alert) -> str:
-    lines = [
-        f"Talhão {alert.field_name}: pulverização agendada para {_when(alert.scheduled_for, alert)}."
-    ]
+@dataclass(frozen=True)
+class AlertMessage:
+    """O conteúdo do alerta; cada canal só o formata (o texto de hoje é `text()`)."""
+
+    field_name: str
+    when: str
+    recommendation: str
+    details: tuple[str, ...]
+
+    def text(self) -> str:
+        header = f"Talhão {self.field_name}: pulverização agendada para {self.when}."
+        return "\n".join([header, self.recommendation, *self.details])
+
+
+def render(alert: Alert) -> AlertMessage:
     match alert.level:
         case Level.OK:
-            lines.append("Condições boas para aplicar.")
+            recommendation = "Condições boas para aplicar."
         case Level.ATTENTION:
-            lines.append("Atenção: há condições fora do ideal, mas ainda toleráveis.")
+            recommendation = "Atenção: há condições fora do ideal, mas ainda toleráveis."
         case Level.POSTPONE:
-            lines.append(
-                f"Recomendo adiar. Horário sugerido: {_when(alert.suggested_start, alert) if alert.suggested_start else '-'}."
-            )
+            recommendation = f"Recomendo adiar. Horário sugerido: {_when(alert.suggested_start, alert) if alert.suggested_start else '-'}."
         case Level.NO_WINDOW:
-            lines.append("Não há janela boa no horizonte da previsão. Decida com o agrônomo.")
+            recommendation = "Não há janela boa no horizonte da previsão. Decida com o agrônomo."
+    lines: list[str] = []
     for v in alert.violations:
         limit = f"{v.bound.ideal:g}" + (
             "" if v.bound.tolerable is None else f" (tolerável {v.bound.tolerable:g})"
@@ -44,4 +55,9 @@ def render(alert: Alert) -> str:
         lines.append(
             "Atenção: a bula não traz recomendação de drone em café; confirme com o agrônomo."
         )
-    return "\n".join(lines)
+    return AlertMessage(
+        field_name=alert.field_name,
+        when=_when(alert.scheduled_for, alert),
+        recommendation=recommendation,
+        details=tuple(lines),
+    )

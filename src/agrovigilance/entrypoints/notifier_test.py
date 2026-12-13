@@ -148,3 +148,72 @@ def test_ca14_process_exit_signals_are_not_swallowed(error):
 
     with pytest.raises(error):
         serve(lambda: FakeListenConn([], stop), sweep, stop, retry_seconds=0)
+
+
+# --- whatsapp-channel CA3: configuração inválida não sobe (e nenhuma passada acontece) ---
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+UNREACHABLE_DB = {  # se o processo chegasse a conectar, ficaria em loop de retry: o teste pega pelo timeout
+    "POSTGRES_HOST": "127.0.0.1",
+    "POSTGRES_PORT": "1",
+    "POSTGRES_USER": "u",
+    "POSTGRES_PASSWORD": "p",
+    "POSTGRES_DB": "d",
+}
+
+
+def boot(module_args, **env):
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("WHATSAPP_", "ALERT_CHANNEL", "POSTGRES_"))
+    }
+    return subprocess.run(  # noqa: S603 - comando fixo do próprio teste
+        [sys.executable, *module_args],
+        cwd=ROOT,
+        env={**clean, **UNREACHABLE_DB, **env},
+        capture_output=True,
+        text=True,
+        timeout=8,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("env", "missing"),
+    [
+        ({"ALERT_CHANNEL": "whatsapp"}, "WHATSAPP_TOKEN"),
+        ({"ALERT_CHANNEL": "whatsapp", "WHATSAPP_PHONE_NUMBER_ID": "1"}, "WHATSAPP_TOKEN"),
+        ({"ALERT_CHANNEL": "whatsapp", "WHATSAPP_TOKEN": "t"}, "WHATSAPP_PHONE_NUMBER_ID"),
+        (
+            {"ALERT_CHANNEL": "whatsapp", "WHATSAPP_TOKEN": "", "WHATSAPP_PHONE_NUMBER_ID": "1"},
+            "WHATSAPP_TOKEN",
+        ),
+        ({"ALERT_CHANNEL": "sms"}, "ALERT_CHANNEL"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [["-m", "agrovigilance.entrypoints.notifier"], ["-m", "scripts.agv", "alerts", "send"]],
+)
+def test_ca3_invalid_channel_config_exits_with_a_clear_message(command, env, missing):
+    done = boot(command, **env)
+
+    assert done.returncode != 0
+    assert missing in done.stderr + done.stdout  # diz o que falta
+    assert "Traceback" not in done.stderr or missing in done.stderr
+
+
+def test_ca3_error_message_never_prints_the_token():
+    done = boot(
+        ["-m", "agrovigilance.entrypoints.notifier"],
+        ALERT_CHANNEL="whatsapp",
+        WHATSAPP_TOKEN="EAAG-secret-value",  # noqa: S106  # sem PHONE_NUMBER_ID: falha, sem vazar
+    )
+    assert done.returncode != 0
+    assert "EAAG-secret-value" not in done.stdout + done.stderr

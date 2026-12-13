@@ -25,6 +25,7 @@ ALL = [
     V0013,
     "V0014__check_farm_timezone_is_iana.sql",
     "V0015__alert_delivery.sql",
+    "V0016__alert_deliveries.sql",
 ]
 
 
