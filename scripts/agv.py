@@ -11,7 +11,7 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 import boto3
 import psycopg
@@ -91,7 +91,12 @@ def _parser() -> argparse.ArgumentParser:
     alerts = groups.add_parser("alerts").add_subparsers(dest="action", required=True)
     alerts.add_parser("send")
     cost = alerts.add_parser("cost")
-    cost.add_argument("--since", type=date.fromisoformat, metavar="AAAA-MM-DD")
+    cost.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        metavar="AAAA-MM-DD",
+        help="data inicial, à meia-noite UTC (não no fuso do produtor)",
+    )
     groups.add_parser("dlq").add_subparsers(dest="action", required=True).add_parser("peek")
     return parser
 
@@ -214,7 +219,15 @@ def _alerts_send() -> int:
 
 
 def _alerts_cost(since: date | None) -> int:
-    price = Decimal(os.environ.get("WHATSAPP_PRICE_BRL", "0.035"))
+    try:
+        price = Decimal(os.environ.get("WHATSAPP_PRICE_BRL", "0.035"))
+    except InvalidOperation:
+        price = None
+    if price is None or not price.is_finite() or price < 0:
+        print(
+            "WHATSAPP_PRICE_BRL inválido: use um número não negativo, ex.: 0.035", file=sys.stderr
+        )
+        return 2
     start = None if since is None else datetime.combine(since, time(), tzinfo=UTC)
     with psycopg.connect(conninfo_from_env()) as conn:
         count = AlertDeliveryRepository(conn).count("whatsapp", start)

@@ -3,6 +3,7 @@
 `urllib`, como o cliente da Open-Meteo: sem dependência nova. Nenhuma exceção ou log leva o token.
 """
 
+import http.client
 import json
 import logging
 import re
@@ -25,6 +26,16 @@ FIXED_CHARS = len(TEMPLATE_BODY) - 4 * len("{{1}}")
 
 class WhatsAppError(Exception):
     pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirect vira HTTPError 3xx: o token nunca segue para outro host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _clean(text: str) -> str:
@@ -70,7 +81,7 @@ class WhatsAppChannel:
                 ],
             },
         }
-        request = urllib.request.Request(  # noqa: S310 - URL vem da configuração
+        request = urllib.request.Request(  # noqa: S310 - esquema checado na fábrica
             self.url,
             data=json.dumps(payload).encode(),
             headers={
@@ -80,7 +91,7 @@ class WhatsAppChannel:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
+            with _opener.open(request, timeout=TIMEOUT_SECONDS) as response:
                 body = json.load(response)
         except urllib.error.HTTPError as err:
             code = _meta_error_code(err)
@@ -104,5 +115,5 @@ class WhatsAppChannel:
 def _meta_error_code(err: urllib.error.HTTPError) -> object:
     try:
         return json.load(err)["error"]["code"]
-    except ValueError, KeyError, TypeError:
+    except OSError, http.client.HTTPException, ValueError, KeyError, TypeError:
         return None

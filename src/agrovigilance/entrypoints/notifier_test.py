@@ -206,7 +206,7 @@ def test_ca3_invalid_channel_config_exits_with_a_clear_message(command, env, mis
 
     assert done.returncode != 0
     assert missing in done.stderr + done.stdout  # diz o que falta
-    assert "Traceback" not in done.stderr or missing in done.stderr
+    assert "Traceback" not in done.stderr  # MUT-2: mensagem clara, não stack trace
 
 
 def test_ca3_error_message_never_prints_the_token():
@@ -217,3 +217,43 @@ def test_ca3_error_message_never_prints_the_token():
     )
     assert done.returncode != 0
     assert "EAAG-secret-value" not in done.stdout + done.stderr
+
+
+def test_mut1_unknown_channel_fails_even_with_whatsapp_fully_configured():
+    done = boot(
+        ["-m", "agrovigilance.entrypoints.notifier"],
+        ALERT_CHANNEL="sms",
+        WHATSAPP_TOKEN="t",  # noqa: S106
+        WHATSAPP_PHONE_NUMBER_ID="1",
+    )
+    assert done.returncode != 0
+    assert "'sms'" in done.stderr + done.stdout or "desconhecido" in done.stderr + done.stdout
+    assert "Traceback" not in done.stderr
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://graph.facebook.com/v23.0",
+        "ftp://127.0.0.1/v23.0",
+        "file:///etc/passwd",
+        "graph.facebook.com/v23.0",
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [["-m", "agrovigilance.entrypoints.notifier"], ["-m", "scripts.agv", "alerts", "send"]],
+)
+def test_ca2_bad_api_url_scheme_exits_with_a_clear_message_without_the_token(command, url):
+    done = boot(
+        command,
+        ALERT_CHANNEL="whatsapp",
+        WHATSAPP_TOKEN="EAAG-secret-value",  # noqa: S106
+        WHATSAPP_PHONE_NUMBER_ID="1",
+        WHATSAPP_API_URL=url,
+    )
+    out = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert "WHATSAPP_API_URL" in out
+    assert "Traceback" not in done.stderr
+    assert "EAAG-secret-value" not in out
