@@ -20,6 +20,7 @@ class Request:
     path: str
     headers: dict[str, str]
     body: dict[str, Any]
+    method: str = "POST"
 
 
 @dataclass
@@ -27,6 +28,7 @@ class FakeMeta:
     url: str
     requests: list[Request] = field(default_factory=list)
     responder: Responder = ok
+    extra_headers: dict[str, str] = field(default_factory=dict)  # ex.: Location, nos redirects
 
     def phones(self) -> list[str]:
         return [r.body["to"] for r in self.requests]
@@ -48,8 +50,17 @@ def fake_meta(responder: Responder = ok) -> Iterator[FakeMeta]:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
+            for key, value in meta.extra_headers.items():
+                self.send_header(key, value)
             self.end_headers()
             self.wfile.write(data)
+
+        def do_GET(self):  # só para provar que um redirect foi seguido
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            meta.requests.append(Request(self.path, headers, {}, method="GET"))
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def log_message(self, *args):
             pass

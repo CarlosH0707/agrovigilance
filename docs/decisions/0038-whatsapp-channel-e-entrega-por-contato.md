@@ -18,6 +18,7 @@ O notifier (ADR-0037) decide o que enviar, mas só sabia entregar pelo console. 
 - Falha parcial não reenvia a quem já recebeu. Só a queda do processo ou do banco entre o 2xx e o `INSERT` da entrega duplica, e só para aquele contato (a falha do `INSERT` encerra a passada).
 - Falha permanente (número inválido, código 131026) repete a cada passada até o agendamento vencer; mensagem que falha não é cobrada. Aceito, com log. Sem backoff nem reenvio programado.
 - O template pode ser recusado ou recategorizado como marketing (~9× o custo); nome e idioma vêm do env, então dá para trocar sem deploy. O texto fixo no fim existe porque a Meta não aceita template que começa ou termina em variável.
+- `WHATSAPP_API_URL` só aceita `https://`, ou `http://` para `127.0.0.1`/`localhost` (servidor falso de testes e QA); outro valor derruba a subida com `ChannelConfigError`. Redirect (3xx) da API é falha do contato e nunca é seguido, para o token não ir a outro host. `WHATSAPP_TOKEN` e `WHATSAPP_PHONE_NUMBER_ID` valem sem espaços nas pontas.
 - A versão do Graph API fica no `WHATSAPP_API_URL`. O preço de R$ 0,035 por utility é de fontes não oficiais: conferir na tabela da Meta.
 - Fora do escopo: receber mensagens e a janela de 24 h (Fase 4, itens 2 e 3), webhook de status/billing, token permanente de system user.
 - Ordem de deploy: aplicar a V0016 antes de subir o notifier novo.

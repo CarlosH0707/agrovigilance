@@ -62,6 +62,6 @@ Para parar: `docker compose down` (os dados do Postgres ficam no volume `pgdata`
 
 ## WhatsApp (ADR-0038)
 
-O notifier envia por `ConsoleChannel` (padrão) ou pela Cloud API da Meta com `ALERT_CHANNEL=whatsapp`. Variáveis (veja `.env.example`): `ALERT_CHANNEL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_URL` (padrão `https://graph.facebook.com/v23.0`), `WHATSAPP_TEMPLATE` (padrão `alerta_pulverizacao`), `WHATSAPP_TEMPLATE_LANG` (padrão `pt_BR`) e `WHATSAPP_PRICE_BRL` (padrão `0.035`, só para `agv alerts cost`). Sem token ou phone number id com `whatsapp`, o processo não sobe.
+O notifier envia por `ConsoleChannel` (padrão) ou pela Cloud API da Meta com `ALERT_CHANNEL=whatsapp`. Variáveis (veja `.env.example`): `ALERT_CHANNEL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_URL` (padrão `https://graph.facebook.com/v23.0`; só `https://`, ou `http://` para `127.0.0.1`/`localhost`), `WHATSAPP_TEMPLATE` (padrão `alerta_pulverizacao`), `WHATSAPP_TEMPLATE_LANG` (padrão `pt_BR`) e `WHATSAPP_PRICE_BRL` (padrão `0.035`, só para `agv alerts cost`). Sem token ou phone number id com `whatsapp`, o processo não sobe.
 
 Setup na Meta (manual, fora do código): crie o app e a conta WhatsApp Business, registre o número, gere o token e aprove o template `utility` `alerta_pulverizacao` (pt_BR): "Alerta de pulverização no talhão {{1}}, agendada para {{2}}. {{3}} Detalhes: {{4}}. Mensagem automática do AgroVigilance."

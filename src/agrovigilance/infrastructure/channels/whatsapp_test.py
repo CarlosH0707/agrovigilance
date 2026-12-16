@@ -1,13 +1,15 @@
 # ruff: noqa: S105
 """WhatsAppChannel (CA1, CA4, CA6, CA9) contra um servidor HTTP falso local: nada chama a Meta."""
 
+import http.client
 import logging
+import urllib.error
 import urllib.request
 
 import pytest
 
 from agrovigilance.domain.alert_text import AlertMessage
-from agrovigilance.infrastructure.channels.whatsapp import WhatsAppChannel
+from agrovigilance.infrastructure.channels.whatsapp import WhatsAppChannel, WhatsAppError
 from tests.fixtures.meta_server import fake_meta
 
 TOKEN = "EAAG-super-secret-token"
@@ -64,6 +66,7 @@ def test_ca1_posts_the_template_with_auth_and_the_four_parameters_in_order():
 
     assert request.path == f"/v23.0/{PHONE_ID}/messages"
     assert request.headers["authorization"] == f"Bearer {TOKEN}"
+    assert request.headers["content-type"] == "application/json"  # MUT-4
     body = request.body
     assert body["messaging_product"] == "whatsapp"
     assert body["to"] == "5527999990000"  # E.164 sem o +
@@ -201,14 +204,102 @@ def test_ca6_unreachable_server_raises_and_never_leaks_the_token():
 
 def test_ca9_every_http_call_has_a_10_second_timeout(monkeypatch):
     seen = []
-    real = urllib.request.urlopen
+    real = urllib.request.OpenerDirector.open
 
-    def spy(*args, **kwargs):
+    def spy(self, *args, **kwargs):
         seen.append(kwargs.get("timeout", args[2] if len(args) > 2 else None))
-        return real(*args, **kwargs)
+        return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(urllib.request, "urlopen", spy)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", spy)
     with fake_meta() as meta:
         channel(meta).send("+5527999990000", message())
 
     assert seen == [10]
+
+
+# --- endurece-whatsapp CA1: redirect é falha e nunca é seguido (o token não vai a outro host) ---
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_ca1_redirect_is_a_failure_and_is_not_followed(status, caplog):
+    with fake_meta() as target, fake_meta(lambda n, b: (status, {})) as redirector:
+        redirector.extra_headers["Location"] = f"{target.url}/{PHONE_ID}/messages"
+        with caplog.at_level(logging.DEBUG), pytest.raises(WhatsAppError) as err:
+            channel(redirector).send("+5527999990000", message())
+
+    assert target.requests == []  # nenhuma requisição (logo, nenhum Authorization) no destino
+    assert len(redirector.requests) == 1
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert f"status={status}" in logged
+    assert TOKEN not in logged and TOKEN not in str(err.value) and TOKEN not in repr(err.value)
+
+
+# --- endurece-whatsapp CA4 (ADV-6): erro HTTP com corpo ilegível ainda loga status e levanta ---
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [TimeoutError, OSError, ConnectionResetError, lambda m: http.client.IncompleteRead(b"")],
+)
+def test_ca4_http_error_with_unreadable_body_still_logs_status_and_raises(
+    failure, monkeypatch, caplog
+):
+    class BrokenBody:
+        def read(self, *args):
+            raise failure("sem corpo")
+
+        def close(self):
+            pass
+
+    def refuse(self, *args, **kwargs):
+        raise urllib.error.HTTPError("http://x/", 502, "Bad Gateway", {}, BrokenBody())
+
+    monkeypatch.setattr(
+        urllib.request.OpenerDirector, "open", refuse
+    )  # urlopen e opener passam aqui
+    c = WhatsAppChannel(
+        api_url="http://127.0.0.1:1/v23.0",
+        phone_number_id=PHONE_ID,
+        token=TOKEN,
+        template="t",
+        language="pt_BR",
+    )
+    with caplog.at_level(logging.DEBUG), pytest.raises(WhatsAppError) as err:
+        c.send("+5527999990000", message())
+
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "status=502" in logged and "código_meta=None" in logged
+    assert "502" in str(err.value)
+    assert TOKEN not in logged and TOKEN not in str(err.value) and TOKEN not in repr(err.value)
+
+
+# --- endurece-whatsapp CA7: MUT-5 (fronteira do corte) e MUT-6 (barra no fim da URL) ---
+
+FIXED = len(TEMPLATE_BODY) - 4 * len("{{1}}")
+ROOM = 1024 - FIXED - len("Grota") - len("15/12 às 09:30") - len("Recomendo adiar.")
+
+
+def assembled(ps):
+    body = TEMPLATE_BODY
+    for i, p in enumerate(ps, 1):
+        body = body.replace(f"{{{{{i}}}}}", p)
+    return body
+
+
+def test_mut5_details_with_exactly_room_chars_are_not_cut():
+    ps = params(send(message(details=("x" * ROOM,))))
+    assert ps[3] == "x" * ROOM
+    assert len(assembled(ps)) == 1024
+
+
+def test_mut5_details_with_room_plus_one_are_cut_to_exactly_1024_ending_in_ellipsis():
+    ps = params(send(message(details=("x" * (ROOM + 1),))))
+    assert ps[3] == "x" * (ROOM - 1) + "…"
+    assert len(assembled(ps)) == 1024
+
+
+def test_mut6_api_url_with_trailing_slash_gives_a_single_slash_path():
+    with fake_meta() as meta:
+        channel(meta, api_url=meta.url + "/").send("+5527999990000", message())
+        [request] = meta.requests
+    assert request.path == f"/v23.0/{PHONE_ID}/messages"

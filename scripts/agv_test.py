@@ -449,3 +449,39 @@ def test_ca5_malformed_url_exits_one_without_traceback(capsys):
 
     assert code == 1
     assert capsys.readouterr().out.startswith("erro de conexão com nao-e-url:")
+
+
+# --- endurece-whatsapp CA5/CA6: `alerts cost` ---
+
+
+@pytest.mark.parametrize("price", ["abc", "1,5", "", "-0.01", "-1", "Infinity", "NaN"])
+def test_ca5_invalid_whatsapp_price_fails_with_a_clear_message_and_no_traceback(
+    price, monkeypatch, capsys
+):
+    monkeypatch.setenv("WHATSAPP_PRICE_BRL", price)
+    monkeypatch.setattr(
+        agv.psycopg, "connect", lambda *a, **k: pytest.fail("validar antes do banco")
+    )
+
+    try:
+        code = agv.main(["alerts", "cost"])
+    except SystemExit as exit_:  # padrão argparse também serve
+        code = exit_.code
+    err = capsys.readouterr().err
+
+    assert code not in (0, None)
+    assert "WHATSAPP_PRICE_BRL" in err
+
+
+def test_ca6_since_help_says_the_date_is_utc(capsys):
+    with pytest.raises(SystemExit):
+        agv.main(["alerts", "cost", "--help"])
+    assert "UTC" in capsys.readouterr().out
+
+
+def test_ca5_zero_price_is_valid(monkeypatch, capsys):
+    monkeypatch.setenv("WHATSAPP_PRICE_BRL", "0")
+    monkeypatch.setattr(agv, "conninfo_from_env", lambda: "")
+    monkeypatch.setattr(agv.psycopg, "connect", lambda *a, **k: FakeConn([(3,)]))
+    assert agv.main(["alerts", "cost"]) == 0
+    assert "R$ 0.000" in capsys.readouterr().out

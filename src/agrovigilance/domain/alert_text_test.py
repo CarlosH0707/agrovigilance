@@ -206,3 +206,17 @@ def test_ca1_message_is_frozen():
     assert isinstance(message, AlertMessage)
     with pytest.raises(AttributeError):
         message.field_name = "outro"  # type: ignore[misc]
+
+
+def test_mut3_attention_no_window_and_drone_text_are_byte_identical_to_main():
+    head = "Talhão Talhão Grota Funda: pulverização agendada para 15/12 às 09:30.\n"
+    assert render(alert(Level.ATTENTION)) == head + (
+        "Atenção: há condições fora do ideal, mas ainda toleráveis."
+    )
+    assert render(alert(Level.NO_WINDOW)) == head + (
+        "Não há janela boa no horizonte da previsão. Decida com o agrônomo."
+    )
+    assert render(alert(Level.OK, product="Opera", equipment=Equipment.DRONE)) == head + (
+        "Condições boas para aplicar.\n"
+        "Atenção: a bula não traz recomendação de drone em café; confirme com o agrônomo."
+    )
